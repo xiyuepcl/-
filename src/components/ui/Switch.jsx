@@ -1,6 +1,9 @@
 import { motion } from 'framer-motion';
+import { useMotionScale } from '../../theme/ThemeProvider';
+import { springTransition } from '../../theme/motion';
 
 export function Switch({ checked, onChange, disabled, ariaLabel }) {
+  const motionScale = useMotionScale();
   return (
     <button
       type="button"
@@ -13,7 +16,11 @@ export function Switch({ checked, onChange, disabled, ariaLabel }) {
         checked ? 'bg-accent' : 'bg-line'
       } ${checked ? 'justify-end' : 'justify-start'}`}
     >
-      <motion.span layout transition={{ type: 'spring', duration: 0.25, bounce: 0.2 }} className="h-5 w-5 rounded-full bg-white shadow-sm" />
+      <motion.span
+        layout
+        transition={springTransition(motionScale, 0.25, 0.2)}
+        className="h-5 w-5 rounded-full bg-white shadow-sm"
+      />
     </button>
   );
 }

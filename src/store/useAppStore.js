@@ -1,9 +1,17 @@
 // 业务数据状态（科目 / 考试 / 设置），自动持久化到 localStorage。
 import { create } from 'zustand';
-import { cloneDefaultSettings, cloneDefaultSubjects, DEFAULT_SUBJECTS, emptyDeletions } from './defaults';
+import {
+  cloneDefaultSettings,
+  cloneDefaultSubjects,
+  DEFAULT_CHART_COLORS,
+  DEFAULT_SUBJECTS,
+  emptyDeletions,
+} from './defaults';
 import { loadState, saveState } from './storage';
 import { normalizeState } from './normalize';
 import { mergeBackupData } from '../lib/backup';
+import { normalizeHex } from '../theme/palette';
+import { ANIMATION_SPEED_KEYS } from '../theme/motion';
 import { nowISO, uid } from '../lib/id';
 
 const builtinOrder = (id) => {
@@ -14,12 +22,62 @@ const builtinOrder = (id) => {
 export const useAppStore = create((set, get) => ({
   ...loadState(),
 
-  // ---------- 外观 / 设置 ----------
+  // ---------- 外观 / 主题 / 动效 ----------
   setThemeMode: (themeMode) => set((s) => ({ settings: { ...s.settings, themeMode } })),
   setAccent: (accent) => set((s) => ({ settings: { ...s.settings, accent } })),
+  setCustomAccent: (hex) => {
+    const norm = normalizeHex(hex);
+    if (!norm) return;
+    set((s) => ({ settings: { ...s.settings, accent: 'custom', customAccent: norm } }));
+  },
+  setCustomPaletteColor: (mode, field, hex) => {
+    if (mode !== 'light' && mode !== 'dark') return;
+    if (!['bg', 'surface', 'text'].includes(field)) return;
+    const norm = hex ? normalizeHex(hex) : '';
+    set((s) => ({
+      settings: {
+        ...s.settings,
+        customPalette: {
+          ...s.settings.customPalette,
+          [mode]: {
+            ...(s.settings.customPalette?.[mode] ?? { bg: '', surface: '', text: '' }),
+            [field]: norm,
+          },
+        },
+      },
+    }));
+  },
+  resetCustomPalette: (mode) => {
+    if (mode !== 'light' && mode !== 'dark') return;
+    set((s) => ({
+      settings: {
+        ...s.settings,
+        customPalette: {
+          ...s.settings.customPalette,
+          [mode]: { bg: '', surface: '', text: '' },
+        },
+      },
+    }));
+  },
+  setAnimationSpeed: (animationSpeed) => {
+    if (!ANIMATION_SPEED_KEYS.includes(animationSpeed)) return;
+    set((s) => ({ settings: { ...s.settings, animationSpeed } }));
+  },
   setRankMissingMode: (rankMissingMode) => set((s) => ({ settings: { ...s.settings, rankMissingMode } })),
   setChartPref: (key, value) =>
     set((s) => ({ settings: { ...s.settings, chartPrefs: { ...s.settings.chartPrefs, [key]: value } } })),
+  setChartColor: (key, hex) => {
+    if (!(key in DEFAULT_CHART_COLORS)) return;
+    const norm = hex ? normalizeHex(hex) : '';
+    set((s) => ({
+      settings: {
+        ...s.settings,
+        chartColors: { ...(s.settings.chartColors ?? DEFAULT_CHART_COLORS), [key]: norm },
+      },
+    }));
+  },
+  resetChartColors: () =>
+    set((s) => ({ settings: { ...s.settings, chartColors: { ...DEFAULT_CHART_COLORS } } })),
   setTarget: (key, value) =>
     set((s) => {
       const targets = { ...s.settings.targets };
@@ -84,7 +142,7 @@ export const useAppStore = create((set, get) => ({
   deleteExam: (id) =>
     set((s) => ({
       exams: s.exams.filter((e) => e.id !== id),
-      // 删除墓碑：为第二阶段智能合并预留，防止已删记录被旧备份“复活”
+      // 删除墓碑：防止已删记录被旧备份“复活”
       meta: { ...s.meta, deletions: { ...s.meta.deletions, exams: { ...s.meta.deletions.exams, [id]: nowISO() } } },
     })),
 
@@ -98,7 +156,15 @@ export const useAppStore = create((set, get) => ({
     set((s) => ({
       exams: [],
       subjects: cloneDefaultSubjects(),
-      settings: { ...cloneDefaultSettings(), themeMode: s.settings.themeMode, accent: s.settings.accent },
+      settings: {
+        ...cloneDefaultSettings(),
+        themeMode: s.settings.themeMode,
+        accent: s.settings.accent,
+        customAccent: s.settings.customAccent,
+        customPalette: s.settings.customPalette,
+        animationSpeed: s.settings.animationSpeed,
+        chartColors: s.settings.chartColors,
+      },
       meta: { seeded: true, deletions: emptyDeletions() },
     })),
   mergeBackup: (incomingState) => {
@@ -125,5 +191,4 @@ if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', flush);
   document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flush());
 }
-// 首次启动写入一次，使示例数据落盘
 saveState(pick(useAppStore.getState()));

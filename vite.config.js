@@ -20,9 +20,9 @@ export default defineConfig({
             injectRegister: 'auto',
             includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
             manifest: {
-              name: '分迹 ScoreTrail',
+              name: '分迹',
               short_name: '分迹',
-              description: '个人考试成绩追踪与分析',
+              description: '分迹 · 个人考试成绩分析',
               lang: 'zh-CN',
               display: 'standalone',
               orientation: 'any',
@@ -45,7 +45,16 @@ export default defineConfig({
         ]
       : []),
   ],
-  server: { host: true, port: 5173 },
+  optimizeDeps: {
+    entries: ['index.html'],
+  },
+  server: {
+    host: true,
+    port: 5173,
+    watch: {
+      ignored: ['**/android/**', '**/release-apk/**'],
+    },
+  },
   preview: { host: true, port: 4173 },
   build: {
     emptyOutDir: true,

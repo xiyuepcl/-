@@ -4,15 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#F7F8FA" />
-    <meta name="description" content="分迹 ScoreTrail · 个人考试成绩追踪与分析" />
+    <meta name="description" content="分迹 · 个人考试成绩分析" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="分迹" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
-    <title>分迹 ScoreTrail</title>
+    <title>分迹</title>
     <script>
-      /* 首帧渲染前应用外观模式与印象色，避免亮暗切换闪烁 */
+      /* 首帧渲染前应用外观模式、自定义配色、印象色与动画倍率，避免切换闪烁 */
       (function () {
         try {
           var raw = localStorage.getItem('scoretrail:data:v1');
@@ -22,13 +22,41 @@
           var root = document.documentElement;
           if (dark) root.classList.add('dark');
           root.style.colorScheme = dark ? 'dark' : 'light';
-          var A = { cobalt: '#3B82F6', forest: '#10B981', aurora: '#06B6D4', lavender: '#8B5CF6', amber: '#F59E0B' };
-          var hex = A[st.accent] || A.cobalt;
+
+          var A = {
+            cobalt: '#3B82F6',
+            indigo: '#6366F1',
+            lavender: '#8B5CF6',
+            orchid: '#D946EF',
+            rose: '#F43F5E',
+            coral: '#EF4444',
+            sunset: '#F97316',
+            amber: '#F59E0B',
+            forest: '#10B981',
+            mint: '#14B8A6',
+            aurora: '#06B6D4',
+            slate: '#475569'
+          };
+          var hexOk = function (v) { return typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v); };
+          var hex = st.accent === 'custom' && hexOk(st.customAccent) ? st.customAccent : (A[st.accent] || A.cobalt);
           var n = parseInt(hex.slice(1), 16);
+          var r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
           root.style.setProperty('--accent-primary', hex);
-          root.style.setProperty('--accent-soft', 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + (dark ? 0.18 : 0.12) + ')');
+          root.style.setProperty('--accent-soft', 'rgba(' + r + ',' + g + ',' + b + ',' + (dark ? 0.18 : 0.12) + ')');
+          var lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+          root.style.setProperty('--accent-contrast', lum > 0.56 ? '#111827' : '#FFFFFF');
+
+          var cp = (st.customPalette && st.customPalette[dark ? 'dark' : 'light']) || {};
+          var bg = hexOk(cp.bg) ? cp.bg : (dark ? '#0F1115' : '#F7F8FA');
+          if (hexOk(cp.bg)) root.style.setProperty('--bg', cp.bg);
+          if (hexOk(cp.surface)) root.style.setProperty('--surface', cp.surface);
+          if (hexOk(cp.text)) root.style.setProperty('--text', cp.text);
+
+          var S = { elegant: '1.5', balanced: '1', enhanced: '0.5' };
+          root.style.setProperty('--motion-scale', S[st.animationSpeed] || '1');
+
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute('content', dark ? '#0F1115' : '#F7F8FA');
+          if (meta) meta.setAttribute('content', bg);
         } catch (e) {}
       })();
     </script>

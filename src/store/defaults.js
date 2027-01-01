@@ -2,7 +2,7 @@
 export const SCHEMA_VERSION = 1;
 export const STORAGE_KEY = 'scoretrail:data:v1';
 export const APP_ID = 'ScoreTrail';
-export const APP_VERSION = '0.1.0';
+export const APP_VERSION = '0.2.0';
 
 export const EXAM_TYPES = [
   { key: 'major', label: '大考' },
@@ -21,15 +21,7 @@ export const DEFAULT_SUBJECTS = Object.freeze([
 ]);
 export const BUILTIN_SUBJECT_IDS = DEFAULT_SUBJECTS.map((s) => s.id);
 
-export const DEFAULT_TARGETS = Object.freeze({
-  total: 650,
-  subj_chinese: 120,
-  subj_math: 135,
-  subj_english: 135,
-  subj_physics: 85,
-  subj_chemistry: 90,
-  subj_biology: 88,
-});
+export const DEFAULT_TARGETS = Object.freeze({});
 
 export const DEFAULT_CHART_PREFS = Object.freeze({
   rankReverse: true, // 排名纵轴倒序（第 1 名在最上方）
@@ -38,12 +30,33 @@ export const DEFAULT_CHART_PREFS = Object.freeze({
   showAvgMax: false, // 历史平均线 / 最高线
 });
 
+export const DEFAULT_CHART_COLORS = Object.freeze({
+  primary: '',
+  radarCompare: '',
+  trendSecondary: '',
+  targetLine: '',
+  avgLine: '',
+  bestLine: '',
+});
+
+export const DEFAULT_CUSTOM_PALETTE = Object.freeze({
+  light: Object.freeze({ bg: '', surface: '', text: '' }),
+  dark: Object.freeze({ bg: '', surface: '', text: '' }),
+});
+
 export const cloneDefaultSubjects = () => DEFAULT_SUBJECTS.map((s) => ({ ...s }));
 export const cloneDefaultSettings = () => ({
   themeMode: 'system', // 'light' | 'dark' | 'system'
-  accent: 'cobalt',
+  accent: 'cobalt', // ACCENT_KEYS | 'custom'
+  customAccent: '#3B82F6',
+  customPalette: {
+    light: { bg: '', surface: '', text: '' },
+    dark: { bg: '', surface: '', text: '' },
+  },
+  animationSpeed: 'balanced', // 'elegant' | 'balanced' | 'enhanced'
   rankMissingMode: 'skip', // 'skip' | 'carry'
-  targets: { ...DEFAULT_TARGETS },
+  targets: {},
   chartPrefs: { ...DEFAULT_CHART_PREFS },
+  chartColors: { ...DEFAULT_CHART_COLORS },
 });
 export const emptyDeletions = () => ({ exams: {}, subjects: {} });

@@ -16,6 +16,7 @@
   --accent-primary: #3b82f6;
   --accent-soft: rgba(59, 130, 246, 0.12);
   --accent-contrast: #ffffff;
+  --motion-scale: 1;
 }
 
 .dark {
@@ -83,6 +84,7 @@ body {
 @layer components {
   .field {
     @apply h-10 w-full rounded-xl border border-line bg-surface px-3 text-base text-fg outline-none transition placeholder:text-fg-3 focus:border-accent focus:ring-2 focus:ring-accent-soft md:text-sm;
+    transition-duration: calc(150ms * var(--motion-scale, 1));
   }
   .field-error {
     @apply border-danger focus:border-danger focus:ring-danger/20;

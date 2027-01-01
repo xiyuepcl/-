@@ -3,7 +3,8 @@ import { EXAM_TYPE_LABEL } from '../../store/defaults';
 import { fmtNum, fmtPct, fmtSigned, shorten } from '../../lib/format';
 import { isNum } from '../../lib/scoring';
 import { summarize } from '../../lib/stats';
-import { hexToRgba } from '../../theme/palette';
+import { hexToRgba, resolveChartColors } from '../../theme/palette';
+import { scaledMs } from '../../theme/motion';
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -55,6 +56,11 @@ function niceBounds(values, isRank) {
 /** 折线 / 平滑曲线趋势图 */
 export function buildTrendOption({ trend, theme, prefs, smooth, target, isDesktop }) {
   const { categories, series, isRank, mode } = trend;
+  const colors = theme.chartColors ?? resolveChartColors(theme);
+  const scale = theme.motionScale ?? 1;
+  const animDur = scaledMs(600, scale);
+  const animUpdateDur = scaledMs(420, scale);
+
   const n = categories.length;
   const inverse = isRank && prefs.rankReverse;
   const showTarget = !isRank && prefs.showTarget && isNum(target);
@@ -64,21 +70,21 @@ export function buildTrendOption({ trend, theme, prefs, smooth, target, isDeskto
   if (showTarget) {
     marks.push({
       yAxis: target,
-      lineStyle: { color: theme.accent, type: [6, 4], width: 1.5, opacity: 0.9 },
-      label: { formatter: `目标 ${fmtNum(target)}`, color: theme.accent, position: 'insideEndTop', fontSize: 11 },
+      lineStyle: { color: colors.targetLine, type: [6, 4], width: 1.8, opacity: 0.95 },
+      label: { formatter: `目标 ${fmtNum(target)}`, color: colors.targetLine, position: 'insideEndTop', fontSize: 11 },
     });
   }
   if (prefs.showAvgMax && stats.count) {
     const best = isRank ? stats.min : stats.max;
     marks.push({
       yAxis: r1(stats.avg),
-      lineStyle: { color: theme.text3, type: [4, 4], width: 1 },
-      label: { formatter: `平均 ${fmtNum(stats.avg, 1)}`, color: theme.text3, position: 'insideStartTop', fontSize: 11 },
+      lineStyle: { color: colors.avgLine, type: [4, 4], width: 1.4, opacity: 0.95 },
+      label: { formatter: `平均 ${fmtNum(stats.avg, 1)}`, color: colors.avgLine, position: 'insideStartTop', fontSize: 11 },
     });
     marks.push({
       yAxis: best,
-      lineStyle: { color: theme.success, type: [4, 4], width: 1 },
-      label: { formatter: `${isRank ? '最佳' : '最高'} ${fmtNum(best)}`, color: theme.success, position: 'insideStartTop', fontSize: 11 },
+      lineStyle: { color: colors.bestLine, type: [4, 4], width: 1.4, opacity: 0.95 },
+      label: { formatter: `${isRank ? '最佳' : '最高'} ${fmtNum(best)}`, color: colors.bestLine, position: 'insideStartTop', fontSize: 11 },
     });
   }
 
@@ -88,7 +94,7 @@ export function buildTrendOption({ trend, theme, prefs, smooth, target, isDeskto
   const nameById = Object.fromEntries(categories.map((c) => [c.id, c.name]));
 
   const seriesOpts = series.map((s) => {
-    const color = s.primary ? theme.accent : theme.secondary;
+    const color = s.primary ? colors.primary : colors.trendSecondary;
     return {
       id: s.key,
       name: s.name,
@@ -108,10 +114,10 @@ export function buildTrendOption({ trend, theme, prefs, smooth, target, isDeskto
           value: d.value,
           symbol: 'emptyCircle',
           symbolSize: 8,
-          itemStyle: { color: theme.surface, borderColor: color, borderWidth: 1.5, borderType: 'dashed', opacity: 0.9 },
+          itemStyle: { color: theme.surface, borderColor: color, borderWidth: 1.5, borderType: 'dashed', opacity: 0.95 },
         };
       }),
-      lineStyle: { width: s.primary ? 2.5 : 2, color, type: s.primary ? 'solid' : [6, 4] },
+      lineStyle: { width: s.primary ? 2.5 : 2.2, color, type: s.primary ? 'solid' : [6, 4] },
       itemStyle: { color, borderColor: theme.surface, borderWidth: 1.5 },
       areaStyle: s.primary
         ? {
@@ -123,8 +129,8 @@ export function buildTrendOption({ trend, theme, prefs, smooth, target, isDeskto
               x2: 0,
               y2: 1,
               colorStops: [
-                { offset: 0, color: hexToRgba(theme.accent, theme.isDark ? 0.32 : 0.24) },
-                { offset: 1, color: hexToRgba(theme.accent, 0) },
+                { offset: 0, color: hexToRgba(colors.primary, theme.isDark ? 0.32 : 0.24) },
+                { offset: 1, color: hexToRgba(colors.primary, 0) },
               ],
             },
           }
@@ -139,8 +145,8 @@ export function buildTrendOption({ trend, theme, prefs, smooth, target, isDeskto
       },
       emphasis: { focus: 'none', scale: 1.5 },
       markLine: { silent: true, symbol: 'none', animation: true, data: s.primary ? marks : [] },
-      animationDuration: 600,
-      animationDurationUpdate: 450,
+      animationDuration: animDur,
+      animationDurationUpdate: animUpdateDur,
       animationEasingUpdate: 'cubicOut',
     };
   });
@@ -170,22 +176,22 @@ export function buildTrendOption({ trend, theme, prefs, smooth, target, isDeskto
       bottom: 6,
       borderColor: 'transparent',
       backgroundColor: hexToRgba(theme.text3, 0.08),
-      fillerColor: hexToRgba(theme.accent, 0.16),
-      handleStyle: { color: theme.accent, borderColor: theme.accent },
+      fillerColor: hexToRgba(colors.primary, 0.16),
+      handleStyle: { color: colors.primary, borderColor: colors.primary },
       moveHandleSize: 0,
       showDetail: false,
       brushSelect: false,
       dataBackground: { lineStyle: { color: theme.text3, opacity: 0.4 }, areaStyle: { color: theme.text3, opacity: 0.08 } },
-      selectedDataBackground: { lineStyle: { color: theme.accent }, areaStyle: { color: theme.accent, opacity: 0.15 } },
+      selectedDataBackground: { lineStyle: { color: colors.primary }, areaStyle: { color: colors.primary, opacity: 0.15 } },
     });
   }
 
   return {
     backgroundColor: 'transparent',
-    animationDuration: 600,
-    animationDurationUpdate: 420,
+    animationDuration: animDur,
+    animationDurationUpdate: animUpdateDur,
     animationEasingUpdate: 'cubicOut',
-    grid: { left: 4, right: 16, top: 36, bottom: showSlider ? 40 : 6, containLabel: true },
+    grid: { left: 4, right: 14, top: isDesktop ? 34 : 26, bottom: showSlider ? 38 : 4, containLabel: true },
     legend: {
       show: mode === 'dual',
       top: 0,
@@ -209,7 +215,7 @@ export function buildTrendOption({ trend, theme, prefs, smooth, target, isDeskto
         for (const s of series) {
           const d = s.data[idx];
           if (!d) continue;
-          const color = s.primary ? theme.accent : theme.secondary;
+          const color = s.primary ? colors.primary : colors.trendSecondary;
           let val;
           if (isNum(d.value)) {
             val = `${fmtNum(d.value)}${isRank ? ' 名' : ''}`;
@@ -232,7 +238,7 @@ export function buildTrendOption({ trend, theme, prefs, smooth, target, isDeskto
             }">${fmtSigned(a - b)}</span></div>`;
           }
         }
-        if (cat.note) html += `<div style="margin-top:6px;color:${theme.accent};font-size:11px">有考后备注 · 点击查看</div>`;
+        if (cat.note) html += `<div style="margin-top:6px;color:${colors.primary};font-size:11px">有考后备注 · 点击查看</div>`;
         return `<div style="min-width:160px">${html}</div>`;
       },
     },
@@ -242,11 +248,11 @@ export function buildTrendOption({ trend, theme, prefs, smooth, target, isDeskto
       boundaryGap: n <= 2,
       axisLine: { lineStyle: { color: theme.border } },
       axisTick: { show: false },
-      splitLine: { show: false }, // 隐藏纵向网格线
+      splitLine: { show: false },
       axisLabel: {
         color: theme.text3,
         fontSize: 11,
-        margin: 12,
+        margin: isDesktop ? 12 : 8,
         hideOverlap: true,
         formatter: (id) => shorten(nameById[id] ?? '', isDesktop ? 8 : 5),
       },
@@ -260,7 +266,6 @@ export function buildTrendOption({ trend, theme, prefs, smooth, target, isDeskto
       axisLine: { show: false },
       axisTick: { show: false },
       axisLabel: { color: theme.text3, fontSize: 11, formatter: (v) => (isRank && v <= 0 ? '' : fmtNum(v)) },
-      // 仅保留极淡的横向虚线
       splitLine: { show: true, lineStyle: { color: theme.border, type: [4, 4], opacity: theme.isDark ? 0.55 : 0.75 } },
     },
     dataZoom,
@@ -270,6 +275,7 @@ export function buildTrendOption({ trend, theme, prefs, smooth, target, isDeskto
 
 /** 饼图：选定考试各科占总分比例 */
 export function buildPieOption({ items, theme, isDesktop }) {
+  const scale = theme.motionScale ?? 1;
   return {
     backgroundColor: 'transparent',
     tooltip: {
@@ -294,8 +300,8 @@ export function buildPieOption({ items, theme, isDesktop }) {
       icon: 'circle',
       itemWidth: 8,
       itemHeight: 8,
-      itemGap: 14,
-      textStyle: { color: theme.text2, fontSize: 12 },
+      itemGap: isDesktop ? 14 : 10,
+      textStyle: { color: theme.text2, fontSize: isDesktop ? 12 : 11 },
       pageIconColor: theme.text2,
       pageIconInactiveColor: theme.border,
       pageTextStyle: { color: theme.text3 },
@@ -305,13 +311,13 @@ export function buildPieOption({ items, theme, isDesktop }) {
         id: 'pie',
         type: 'pie',
         radius: ['0%', isDesktop ? '64%' : '56%'],
-        center: ['50%', '45%'],
+        center: ['50%', isDesktop ? '45%' : '44%'],
         avoidLabelOverlap: true,
         itemStyle: { borderColor: theme.surface, borderWidth: 2, borderRadius: 6 },
-        label: { color: theme.text2, fontSize: 11, lineHeight: 15, formatter: '{b}\n{d}%' },
-        labelLine: { length: 8, length2: 8, lineStyle: { color: theme.border } },
+        label: { color: theme.text2, fontSize: 11, lineHeight: 14, formatter: '{b}\n{d}%' },
+        labelLine: { length: 7, length2: 6, lineStyle: { color: theme.border } },
         emphasis: { scale: true, scaleSize: 6 },
-        animationDuration: 600,
+        animationDuration: scaledMs(600, scale),
         data: items.map((it, i) => ({
           name: it.fallback ? `${it.subject.name}*` : it.subject.name,
           value: it.value,
@@ -322,8 +328,10 @@ export function buildPieOption({ items, theme, isDesktop }) {
   };
 }
 
-/** 雷达图：统一百分制得分率；支持「本次 vs 上次 / 目标」双层叠加 */
+/** 雷达图：统一百分制得分率；对比虚线默认醒目且支持自由调色 */
 export function buildRadarOption({ items, compare, theme, isDesktop }) {
+  const colors = theme.chartColors ?? resolveChartColors(theme);
+  const scale = theme.motionScale ?? 1;
   const cur = items.map((it) => (isNum(it.rate) ? Math.min(100, r1(it.rate * 100)) : 0));
   const cmpVals = compare ? items.map((it) => compare.rates[it.subject.id]) : null;
   const data = [
@@ -331,21 +339,21 @@ export function buildRadarOption({ items, compare, theme, isDesktop }) {
       name: '本次',
       value: cur,
       symbol: 'circle',
-      symbolSize: 5,
-      lineStyle: { color: theme.accent, width: 2 },
-      itemStyle: { color: theme.accent },
-      areaStyle: { color: hexToRgba(theme.accent, theme.isDark ? 0.28 : 0.2) },
+      symbolSize: 6,
+      lineStyle: { color: colors.primary, width: 2.2 },
+      itemStyle: { color: colors.primary, borderColor: theme.surface, borderWidth: 1.5 },
+      areaStyle: { color: hexToRgba(colors.primary, theme.isDark ? 0.24 : 0.16) },
     },
   ];
   if (cmpVals) {
     data.push({
       name: compare.label,
       value: cmpVals.map((r) => (isNum(r) ? Math.min(100, r1(r * 100)) : '-')),
-      symbol: 'circle',
-      symbolSize: 4,
-      lineStyle: { color: theme.secondary, width: 1.5, type: [5, 4] },
-      itemStyle: { color: theme.secondary },
-      areaStyle: { color: hexToRgba(theme.secondary, 0.1) },
+      symbol: 'diamond',
+      symbolSize: 6,
+      lineStyle: { color: colors.radarCompare, width: 2.5, type: [7, 5], cap: 'round' },
+      itemStyle: { color: colors.radarCompare, borderColor: theme.surface, borderWidth: 1.5 },
+      areaStyle: { color: hexToRgba(colors.radarCompare, theme.isDark ? 0.12 : 0.08) },
     });
   }
   return {
@@ -356,7 +364,8 @@ export function buildRadarOption({ items, compare, theme, isDesktop }) {
       icon: 'roundRect',
       itemWidth: 14,
       itemHeight: 4,
-      textStyle: { color: theme.text2, fontSize: 12 },
+      itemGap: 16,
+      textStyle: { color: theme.text2, fontSize: isDesktop ? 12 : 11 },
     },
     tooltip: {
       ...tooltipBase(theme),
@@ -381,14 +390,14 @@ export function buildRadarOption({ items, compare, theme, isDesktop }) {
     },
     radar: {
       indicator: items.map((it) => ({ name: it.subject.name, min: 0, max: 100 })),
-      radius: isDesktop ? '66%' : '60%',
-      center: ['50%', cmpVals ? '47%' : '50%'],
+      radius: isDesktop ? '66%' : '62%',
+      center: ['50%', cmpVals ? (isDesktop ? '47%' : '45%') : '50%'],
       splitNumber: 4,
-      axisName: { color: theme.text2, fontSize: 12 },
+      axisName: { color: theme.text2, fontSize: isDesktop ? 12 : 11 },
       splitLine: { lineStyle: { color: theme.border } },
       splitArea: { show: false },
       axisLine: { lineStyle: { color: theme.border } },
     },
-    series: [{ id: 'radar', type: 'radar', data, animationDuration: 600 }],
+    series: [{ id: 'radar', type: 'radar', data, animationDuration: scaledMs(600, scale) }],
   };
 }

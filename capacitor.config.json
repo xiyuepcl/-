@@ -1,6 +1,6 @@
 {
   "appId": "com.scoretracker.app",
-  "appName": "成绩追踪",
+  "appName": "分迹",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"

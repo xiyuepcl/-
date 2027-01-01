@@ -1,13 +1,12 @@
 // localStorage 读写层（唯一接触 localStorage 的业务模块，方便日后替换为 Electron/Capacitor 原生存储）
 import { cloneDefaultSettings, cloneDefaultSubjects, emptyDeletions, SCHEMA_VERSION, STORAGE_KEY } from './defaults';
 import { normalizeState } from './normalize';
-import { createSampleExams } from './seed';
 import { nowISO } from '../lib/id';
 
 function freshState() {
   return {
     subjects: cloneDefaultSubjects(),
-    exams: createSampleExams(),
+    exams: [],
     settings: cloneDefaultSettings(),
     meta: { seeded: true, deletions: emptyDeletions() },
   };

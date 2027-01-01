@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Activity,
+  ChevronDown,
   CircleDot,
+  Filter,
   Pencil,
   PieChart,
   Plus,
@@ -14,12 +16,13 @@ import {
 import { useAppStore } from '../../store/useAppStore';
 import { useUiStore } from '../../store/uiStore';
 import { EXAM_TYPE_LABEL } from '../../store/defaults';
-import { useTheme } from '../../theme/ThemeProvider';
+import { useMotionScale, useTheme } from '../../theme/ThemeProvider';
+import { springTransition, tweenTransition } from '../../theme/motion';
 import { useIsDesktop } from '../../hooks/useMediaQuery';
 import { buildBreakdown, buildRadarCompare, buildTrend, snapshotExamList } from '../../lib/series';
 import { isNum } from '../../lib/scoring';
 import { summarize } from '../../lib/stats';
-import { fmtNum } from '../../lib/format';
+import { fmtNum, shorten } from '../../lib/format';
 import { downloadDataUrl } from '../../lib/download';
 import { todayStr } from '../../lib/id';
 import { Card, EmptyState, PageHeader } from '../../components/ui/Card';
@@ -34,11 +37,11 @@ import { ChartTools } from './ChartTools';
 import { buildPieOption, buildRadarOption, buildTrendOption } from './chartOptions';
 
 const CHART_TYPES = [
-  { value: 'smooth', label: '平滑曲线', icon: <Activity size={14} /> },
-  { value: 'line', label: '折线图', icon: <TrendingUp size={14} /> },
-  { value: 'pie', label: '饼图', icon: <PieChart size={14} /> },
-  { value: 'ring', label: '环形得分率', icon: <CircleDot size={14} /> },
-  { value: 'radar', label: '雷达图', icon: <Radar size={14} /> },
+  { value: 'smooth', label: '平滑曲线', icon: <Activity size={13} className="hidden sm:block" /> },
+  { value: 'line', label: '折线图', icon: <TrendingUp size={13} className="hidden sm:block" /> },
+  { value: 'pie', label: '饼图', icon: <PieChart size={13} className="hidden sm:block" /> },
+  { value: 'ring', label: '环形得分率', icon: <CircleDot size={13} className="hidden sm:block" /> },
+  { value: 'radar', label: '雷达图', icon: <Radar size={13} className="hidden sm:block" /> },
 ];
 
 const TYPE_FILTERS = [
@@ -93,6 +96,8 @@ export default function DashboardPage() {
   const exams = useAppStore((s) => s.exams);
   const settings = useAppStore((s) => s.settings);
   const setChartPref = useAppStore((s) => s.setChartPref);
+  const setChartColor = useAppStore((s) => s.setChartColor);
+  const resetChartColors = useAppStore((s) => s.resetChartColors);
 
   const dash = useUiStore((s) => s.dash);
   const setDash = useUiStore((s) => s.setDash);
@@ -100,16 +105,17 @@ export default function DashboardPage() {
   const toast = useUiStore((s) => s.toast);
 
   const theme = useTheme();
+  const motionScale = useMotionScale();
   const isDesktop = useIsDesktop();
   const chartRef = useRef(null);
 
   const [clickedExamId, setClickedExamId] = useState(null);
   const [dismissedSnapNoteId, setDismissedSnapNoteId] = useState(null);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   const objectMissing = dash.object !== 'total' && !subjects.some((s) => s.id === dash.object);
   const effectiveObject = objectMissing ? 'total' : dash.object;
 
-  // 若当前选中的单科已被删除，安全回退为总分（默认仅大考）
   useEffect(() => {
     if (objectMissing) {
       setDash({ object: 'total', typeFilter: 'major' });
@@ -224,7 +230,7 @@ export default function DashboardPage() {
       return {
         stats: summarize(trend.statsValues),
         suffix: isRank ? '名' : '',
-        digits: isRank ? 1 : 1,
+        digits: 1,
         labelSuffix: isRank ? '（越小越好）' : '',
       };
     }
@@ -254,6 +260,46 @@ export default function DashboardPage() {
     if (dismissedSnapNoteId === selectedExam.id) return null;
     return selectedExam;
   }, [isTrend, clickedExamId, trend.categories, selectedExam, dismissedSnapNoteId]);
+
+  // 手机端单行筛选摘要文案
+  const filterSummaryText = useMemo(() => {
+    if (isTrend) {
+      const objName =
+        effectiveObject === 'total'
+          ? '总分'
+          : subjects.find((s) => s.id === effectiveObject)?.name ?? '总分';
+      const metricName = METRICS.find((m) => m.value === dash.metric)?.label ?? '分数';
+      const winName = WINDOWS.find((w) => w.value === dash.windowSize)?.label ?? '';
+      const parts = [objName, typeLabel, metricName, winName];
+      if (trend.canDual) {
+        const b = dash.basisMode === 'dual' ? '双线对比' : dash.basisMode === 'raw' ? '原始分' : '赋分';
+        parts.push(b);
+      }
+      return parts.filter(Boolean).join(' · ');
+    }
+    const examLabel = selectedExam ? shorten(selectedExam.name, 9) : typeLabel;
+    const parts = [examLabel];
+    if (anyScaled) parts.push(effectiveSnapBasis === 'raw' ? '原始分' : '赋分');
+    if (dash.chartType === 'radar') {
+      const cmpLabel = RADAR_COMPARE.find((r) => r.value === dash.radarCompare)?.label ?? '';
+      if (cmpLabel) parts.push(cmpLabel);
+    }
+    return parts.filter(Boolean).join(' · ');
+  }, [
+    isTrend,
+    effectiveObject,
+    subjects,
+    typeLabel,
+    dash.metric,
+    dash.windowSize,
+    dash.basisMode,
+    dash.radarCompare,
+    dash.chartType,
+    trend.canDual,
+    selectedExam,
+    anyScaled,
+    effectiveSnapBasis,
+  ]);
 
   const hasRenderableChart = isTrend
     ? !!trendOption && trendHasRenderablePoint
@@ -285,7 +331,6 @@ export default function DashboardPage() {
 
   const handleSelectObject = (obj) => {
     if (obj === 'total') {
-      // 查看「总分」趋势时默认选中「仅大考」
       setDash({ object: 'total', typeFilter: 'major' });
     } else {
       setDash({ object: obj });
@@ -297,8 +342,124 @@ export default function DashboardPage() {
     return `${fmtNum(v, isStd ? 1 : summaryInfo.digits)}${summaryInfo.suffix}`;
   };
 
+  const filterControls = (
+    <search aria-label="图表筛选条件" className="space-y-2.5 border-t border-line pt-3">
+      {isTrend && (
+        <div className="no-scrollbar overflow-x-auto">
+          <div
+            className="inline-flex items-center gap-0.5 rounded-xl bg-muted p-0.5"
+            role="tablist"
+            aria-label="切换分析对象"
+          >
+            {[{ id: 'total', name: '总分' }, ...subjects].map((item) => {
+              const active = effectiveObject === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => handleSelectObject(item.id)}
+                  className={`relative shrink-0 whitespace-nowrap rounded-[10px] px-2.5 py-1 text-xs font-medium transition-colors ${
+                    active ? 'text-accent' : 'text-fg-2 hover:text-fg'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="trend-object-pill"
+                      data-pill="trend-object"
+                      className="absolute inset-0 rounded-[10px] border border-accent/40 bg-surface shadow-sm"
+                      transition={springTransition(motionScale, 0.28, 0.12)}
+                    />
+                  )}
+                  <span className="relative z-10">{item.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented
+          value={dash.typeFilter}
+          onChange={(v) => {
+            setDash({ typeFilter: v });
+            setDismissedSnapNoteId(null);
+          }}
+          options={TYPE_FILTERS}
+          size="sm"
+        />
+
+        {isTrend ? (
+          <>
+            <Segmented
+              value={dash.metric}
+              onChange={(v) => setDash({ metric: v })}
+              options={METRICS}
+              size="sm"
+            />
+            <Segmented
+              value={dash.windowSize}
+              onChange={(v) => setDash({ windowSize: v })}
+              options={WINDOWS}
+              size="sm"
+            />
+            <div
+              className={`transition-opacity duration-150 ${trend.canDual ? '' : 'opacity-40'}`}
+              title={trend.canDual ? undefined : '当前科目或指标无需切换赋分口径'}
+            >
+              <Segmented
+                value={trend.canDual ? dash.basisMode : 'raw'}
+                onChange={(v) => trend.canDual && setDash({ basisMode: v })}
+                options={TREND_BASIS.map((o) => ({
+                  ...o,
+                  disabled: !trend.canDual,
+                  title: trend.canDual ? undefined : '当前科目或指标无需切换赋分口径',
+                }))}
+                size="sm"
+              />
+            </div>
+          </>
+        ) : (
+          <>
+            {snapExams.length > 0 && (
+              <Select
+                ariaLabel="选择查看的考试"
+                value={selectedExam?.id ?? ''}
+                onChange={(v) => {
+                  setDash({ selectedExamId: v });
+                  setDismissedSnapNoteId(null);
+                }}
+                options={snapExams.map((e) => ({ value: e.id, label: `${e.name} (${e.date})` }))}
+              />
+            )}
+            {anyScaled && (
+              <Segmented
+                value={effectiveSnapBasis}
+                onChange={(v) => setDash({ snapBasis: v })}
+                options={SNAP_BASIS}
+                size="sm"
+              />
+            )}
+            {dash.chartType === 'radar' && (
+              <div className="no-scrollbar max-w-full overflow-x-auto">
+                <Segmented
+                  value={dash.radarCompare}
+                  onChange={(v) => setDash({ radarCompare: v })}
+                  options={RADAR_COMPARE}
+                  size="sm"
+                />
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </search>
+  );
+
   return (
-    <div className="space-y-4 md:space-y-5">
+    <div className="space-y-3 md:space-y-5">
       <PageHeader
         title="成绩分析"
         subtitle="多维趋势追踪、双总分对比与偏科诊断"
@@ -312,20 +473,25 @@ export default function DashboardPage() {
 
       <OverviewCards exams={exams} subjects={subjects} />
 
-      <Card className="p-4 md:p-5">
+      <Card className="p-3 md:p-5">
         {/* 五大图形切换栏 + 右上角工具 */}
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-1.5">
           <div className="no-scrollbar min-w-0 flex-1 overflow-x-auto">
             <Segmented
               value={dash.chartType}
               onChange={(v) => setDash({ chartType: v })}
               options={CHART_TYPES}
-              size="sm"
+              size={isDesktop ? 'sm' : 'xs'}
             />
           </div>
           <ChartTools
+            chartType={dash.chartType}
             prefs={settings.chartPrefs}
             setPref={setChartPref}
+            chartColors={settings.chartColors}
+            resolvedColors={theme.chartColors}
+            setChartColor={setChartColor}
+            resetChartColors={resetChartColors}
             isRank={isRank}
             isTrend={isTrend}
             canExport={canExport}
@@ -333,133 +499,55 @@ export default function DashboardPage() {
           />
         </div>
 
-        {/* 筛选与范围控制 */}
-        <search aria-label="图表筛选条件" className="mt-3.5 space-y-2.5 border-t border-line pt-3.5">
-          {/* 趋势图对象切换固定在第一行：消除纵向跳变与 overflow 裁切，滑块纯水平丝滑滑动 */}
-          {isTrend && (
-            <div className="no-scrollbar overflow-x-auto">
-              <div
-                className="inline-flex items-center gap-0.5 rounded-xl bg-muted p-0.5"
-                role="tablist"
-                aria-label="切换分析对象"
-              >
-                {[{ id: 'total', name: '总分' }, ...subjects].map((item) => {
-                  const active = effectiveObject === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => handleSelectObject(item.id)}
-                      className={`relative shrink-0 whitespace-nowrap rounded-[10px] px-2.5 py-1 text-xs font-medium transition-colors ${
-                        active ? 'text-accent' : 'text-fg-2 hover:text-fg'
-                      }`}
-                    >
-                      {active && (
-                        <motion.span
-                          layoutId="trend-object-pill"
-                          data-pill="trend-object"
-                          className="absolute inset-0 rounded-[10px] border border-accent/40 bg-surface shadow-sm"
-                          transition={{ type: 'spring', duration: 0.28, bounce: 0.12 }}
-                        />
-                      )}
-                      <span className="relative z-10">{item.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Segmented
-              value={dash.typeFilter}
-              onChange={(v) => {
-                setDash({ typeFilter: v });
-                setDismissedSnapNoteId(null);
-              }}
-              options={TYPE_FILTERS}
-              size="sm"
-            />
-
-            {isTrend ? (
-              <>
-                <Segmented
-                  value={dash.metric}
-                  onChange={(v) => setDash({ metric: v })}
-                  options={METRICS}
-                  size="sm"
+        {/* 筛选区域：电脑端默认全展开，手机端收合为单行摘要栏以确保切换栏+图表+统计同屏显示 */}
+        {isDesktop ? (
+          <div className="mt-3.5">{filterControls}</div>
+        ) : (
+          <div className="mt-2.5">
+            <button
+              type="button"
+              aria-expanded={mobileFiltersOpen}
+              onClick={() => setMobileFiltersOpen((v) => !v)}
+              className="flex w-full items-center justify-between gap-2 rounded-xl border border-line bg-muted/45 px-2.5 py-1.5 text-left text-[11px] transition active:bg-muted"
+            >
+              <span className="flex min-w-0 items-center gap-1.5 text-fg-2">
+                <Filter size={12} className="shrink-0 text-accent" />
+                <span className="truncate">{filterSummaryText}</span>
+              </span>
+              <span className="flex shrink-0 items-center gap-0.5 font-medium text-accent">
+                {mobileFiltersOpen ? '收起' : '筛选'}
+                <ChevronDown
+                  size={13}
+                  className={`transition-transform duration-200 ${mobileFiltersOpen ? 'rotate-180' : ''}`}
                 />
-                <Segmented
-                  value={dash.windowSize}
-                  onChange={(v) => setDash({ windowSize: v })}
-                  options={WINDOWS}
-                  size="sm"
-                />
-                {/* 始终保留占位，非赋分科或排名指标下柔和禁用而不卸载，确保切换任意科目 0 高度跳变 */}
-                <div
-                  className={`transition-opacity duration-150 ${trend.canDual ? '' : 'opacity-40'}`}
-                  title={trend.canDual ? undefined : '当前科目或指标无需切换赋分口径'}
+              </span>
+            </button>
+            <AnimatePresence initial={false}>
+              {mobileFiltersOpen && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={tweenTransition(motionScale, 0.2)}
+                  className="overflow-hidden"
                 >
-                  <Segmented
-                    value={trend.canDual ? dash.basisMode : 'raw'}
-                    onChange={(v) => trend.canDual && setDash({ basisMode: v })}
-                    options={TREND_BASIS.map((o) => ({
-                      ...o,
-                      disabled: !trend.canDual,
-                      title: trend.canDual ? undefined : '当前科目或指标无需切换赋分口径',
-                    }))}
-                    size="sm"
-                  />
-                </div>
-              </>
-            ) : (
-              <>
-                {snapExams.length > 0 && (
-                  <Select
-                    ariaLabel="选择查看的考试"
-                    value={selectedExam?.id ?? ''}
-                    onChange={(v) => {
-                      setDash({ selectedExamId: v });
-                      setDismissedSnapNoteId(null);
-                    }}
-                    options={snapExams.map((e) => ({ value: e.id, label: `${e.name} (${e.date})` }))}
-                  />
-                )}
-                {anyScaled && (
-                  <Segmented
-                    value={effectiveSnapBasis}
-                    onChange={(v) => setDash({ snapBasis: v })}
-                    options={SNAP_BASIS}
-                    size="sm"
-                  />
-                )}
-                {dash.chartType === 'radar' && (
-                  <div className="no-scrollbar max-w-full overflow-x-auto">
-                    <Segmented
-                      value={dash.radarCompare}
-                      onChange={(v) => setDash({ radarCompare: v })}
-                      options={RADAR_COMPARE}
-                      size="sm"
-                    />
-                  </div>
-                )}
-              </>
-            )}
+                  <div className="pt-2.5">{filterControls}</div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
+        )}
 
-          {/* 单场雷达图提示信息 */}
-          {dash.chartType === 'radar' && radarResult.notice && (
-            <p className="text-[11px] text-fg-3">{radarResult.notice}</p>
-          )}
-          {!isTrend && hasBreakdownFallback && (
-            <p className="text-[11px] text-warning">带 * 或角标的科目在当前口径下暂无数据，已暂用另一口径展示。</p>
-          )}
-        </search>
+        {/* 单场提示信息 */}
+        {dash.chartType === 'radar' && radarResult.notice && (
+          <p className="mt-2 text-[11px] text-fg-3">{radarResult.notice}</p>
+        )}
+        {!isTrend && hasBreakdownFallback && (
+          <p className="mt-2 text-[11px] text-warning">带 * 或角标的科目在当前口径下暂无数据，已暂用另一口径展示。</p>
+        )}
 
         {/* 图表主体区域 */}
-        <div className="mt-4">
+        <div className="mt-2.5 md:mt-4">
           <AnimatePresence mode="wait" initial={false}>
             {isTrend ? (
               <motion.div
@@ -467,14 +555,14 @@ export default function DashboardPage() {
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.2 }}
+                transition={tweenTransition(motionScale, 0.2)}
               >
                 {trendOption && trendHasRenderablePoint ? (
                   <EChart
                     ref={chartRef}
                     option={trendOption}
                     replaceMerge={TREND_REPLACE_MERGE}
-                    className="h-[300px] w-full sm:h-[340px] md:h-[380px]"
+                    className="h-[220px] w-full sm:h-[310px] md:h-[380px]"
                     onGridClick={(idx) => {
                       const cat = trend.categories[idx];
                       setClickedExamId(cat?.note?.trim() ? cat.id : null);
@@ -509,7 +597,7 @@ export default function DashboardPage() {
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.2 }}
+                transition={tweenTransition(motionScale, 0.2)}
               >
                 <EmptyState
                   icon={PieChart}
@@ -534,9 +622,9 @@ export default function DashboardPage() {
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.2 }}
+                transition={tweenTransition(motionScale, 0.2)}
               >
-                <EChart ref={chartRef} option={pieOption} className="h-[320px] w-full sm:h-[360px]" />
+                <EChart ref={chartRef} option={pieOption} className="h-[230px] w-full sm:h-[320px] md:h-[360px]" />
               </motion.div>
             ) : dash.chartType === 'ring' ? (
               <motion.div
@@ -544,7 +632,7 @@ export default function DashboardPage() {
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.2 }}
+                transition={tweenTransition(motionScale, 0.2)}
               >
                 <RingGrid items={breakdown} />
               </motion.div>
@@ -554,7 +642,7 @@ export default function DashboardPage() {
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.2 }}
+                transition={tweenTransition(motionScale, 0.2)}
               >
                 {breakdown.length < 3 ? (
                   <EmptyState
@@ -568,14 +656,53 @@ export default function DashboardPage() {
                     }
                   />
                 ) : (
-                  <EChart ref={chartRef} option={radarOption} className="h-[330px] w-full sm:h-[380px]" />
+                  <EChart ref={chartRef} option={radarOption} className="h-[235px] w-full sm:h-[330px] md:h-[380px]" />
                 )}
               </motion.div>
             )}
           </AnimatePresence>
         </div>
 
-        {/* 备注联动（仅当选中/点击考试存在备注时显示，无备注绝不占位） */}
+        {/* 极简统计摘要条 */}
+        <div className="mt-2.5 border-t border-line pt-2.5 md:mt-4 md:pt-3.5">
+          <div className="grid grid-cols-4 gap-1.5 text-center sm:gap-3">
+            <div className="rounded-xl bg-muted/60 px-1.5 py-1.5 sm:px-2 sm:py-2">
+              <div className="text-[10px] text-fg-3 sm:text-[11px]">最高值</div>
+              <div className="num mt-0.5 text-[13px] font-semibold text-fg sm:text-[15px]">
+                {summaryInfo.stats.count ? fmtStatVal(summaryInfo.stats.max) : '--'}
+              </div>
+            </div>
+            <div className="rounded-xl bg-muted/60 px-1.5 py-1.5 sm:px-2 sm:py-2">
+              <div className="text-[10px] text-fg-3 sm:text-[11px]">最低值</div>
+              <div className="num mt-0.5 text-[13px] font-semibold text-fg sm:text-[15px]">
+                {summaryInfo.stats.count ? fmtStatVal(summaryInfo.stats.min) : '--'}
+              </div>
+            </div>
+            <div className="rounded-xl bg-muted/60 px-1.5 py-1.5 sm:px-2 sm:py-2">
+              <div className="text-[10px] text-fg-3 sm:text-[11px]">平均值</div>
+              <div className="num mt-0.5 text-[13px] font-semibold text-fg sm:text-[15px]">
+                {summaryInfo.stats.count ? fmtStatVal(summaryInfo.stats.avg) : '--'}
+              </div>
+            </div>
+            <div className="rounded-xl bg-muted/60 px-1.5 py-1.5 sm:px-2 sm:py-2">
+              <div className="text-[10px] text-fg-3 sm:text-[11px]">标准差</div>
+              <div className="num mt-0.5 text-[13px] font-semibold text-fg sm:text-[15px]">
+                {summaryInfo.stats.std != null ? fmtStatVal(summaryInfo.stats.std, true) : '--'}
+              </div>
+            </div>
+          </div>
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-fg-3 md:mt-2">
+            <span>
+              有效数据 {summaryInfo.stats.count} 个{summaryInfo.labelSuffix}
+              {summaryInfo.stats.count < 2 ? ' · 样本不足 2 个时标准差显示 --' : ''}
+            </span>
+            {isRank && settings.rankMissingMode === 'carry' && hasCarried && (
+              <span className="text-warning">虚拟沿用点未计入统计</span>
+            )}
+          </div>
+        </div>
+
+        {/* 备注联动（置于统计条下方，确保有备注时切换栏+图表+统计仍紧密同屏） */}
         <AnimatePresence initial={false}>
           {activeNoteExam && (
             <motion.div
@@ -583,10 +710,10 @@ export default function DashboardPage() {
               initial={{ opacity: 0, y: 6, height: 0 }}
               animate={{ opacity: 1, y: 0, height: 'auto' }}
               exit={{ opacity: 0, y: -4, height: 0 }}
-              transition={{ duration: 0.2 }}
+              transition={tweenTransition(motionScale, 0.2)}
               className="overflow-hidden"
             >
-              <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-accent/25 bg-accent-soft/60 px-3.5 py-2.5 text-xs">
+              <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-accent/25 bg-accent-soft/60 px-3 py-2 text-xs md:mt-4 md:px-3.5 md:py-2.5">
                 <StickyNote size={15} className="mt-0.5 shrink-0 text-accent" />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5 font-medium text-fg">
@@ -624,45 +751,6 @@ export default function DashboardPage() {
             </motion.div>
           )}
         </AnimatePresence>
-
-        {/* 极简统计摘要条 */}
-        <div className="mt-4 border-t border-line pt-3.5">
-          <div className="grid grid-cols-4 gap-2 text-center sm:gap-3">
-            <div className="rounded-xl bg-muted/60 px-2 py-2">
-              <div className="text-[11px] text-fg-3">最高值</div>
-              <div className="num mt-0.5 text-sm font-semibold text-fg sm:text-[15px]">
-                {summaryInfo.stats.count ? fmtStatVal(summaryInfo.stats.max) : '--'}
-              </div>
-            </div>
-            <div className="rounded-xl bg-muted/60 px-2 py-2">
-              <div className="text-[11px] text-fg-3">最低值</div>
-              <div className="num mt-0.5 text-sm font-semibold text-fg sm:text-[15px]">
-                {summaryInfo.stats.count ? fmtStatVal(summaryInfo.stats.min) : '--'}
-              </div>
-            </div>
-            <div className="rounded-xl bg-muted/60 px-2 py-2">
-              <div className="text-[11px] text-fg-3">平均值</div>
-              <div className="num mt-0.5 text-sm font-semibold text-fg sm:text-[15px]">
-                {summaryInfo.stats.count ? fmtStatVal(summaryInfo.stats.avg) : '--'}
-              </div>
-            </div>
-            <div className="rounded-xl bg-muted/60 px-2 py-2">
-              <div className="text-[11px] text-fg-3">标准差</div>
-              <div className="num mt-0.5 text-sm font-semibold text-fg sm:text-[15px]">
-                {summaryInfo.stats.std != null ? fmtStatVal(summaryInfo.stats.std, true) : '--'}
-              </div>
-            </div>
-          </div>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-fg-3">
-            <span>
-              有效数据 {summaryInfo.stats.count} 个{summaryInfo.labelSuffix}
-              {summaryInfo.stats.count < 2 ? ' · 样本不足 2 个时标准差显示 --' : ''}
-            </span>
-            {isRank && settings.rankMissingMode === 'carry' && hasCarried && (
-              <span className="text-warning">虚拟沿用点未计入统计</span>
-            )}
-          </div>
-        </div>
       </Card>
     </div>
   );

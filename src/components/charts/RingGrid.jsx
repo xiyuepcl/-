@@ -1,8 +1,10 @@
 import { motion } from 'framer-motion';
 import { fmtNum, fmtPct } from '../../lib/format';
 import { isNum } from '../../lib/scoring';
+import { useMotionScale } from '../../theme/ThemeProvider';
+import { scaledSec, tweenTransition } from '../../theme/motion';
 
-function Ring({ rate, size = 64, stroke = 6 }) {
+function Ring({ rate, size = 60, stroke = 6, motionScale = 1 }) {
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const p = isNum(rate) ? Math.min(1, Math.max(0, rate)) : 0;
@@ -21,7 +23,7 @@ function Ring({ rate, size = 64, stroke = 6 }) {
           strokeDasharray={c}
           initial={{ strokeDashoffset: c }}
           animate={{ strokeDashoffset: c * (1 - p) }}
-          transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+          transition={tweenTransition(motionScale, 0.7, [0.22, 1, 0.36, 1])}
         />
       </svg>
       <span className="num absolute inset-0 flex items-center justify-center text-[13px] font-semibold">
@@ -33,17 +35,18 @@ function Ring({ rate, size = 64, stroke = 6 }) {
 
 /** 环形得分率：响应式卡片网格（手机 2 列 / 电脑 3 列），每科一张独立卡片 */
 export function RingGrid({ items }) {
+  const motionScale = useMotionScale();
   return (
-    <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 md:gap-3">
+    <div className="grid grid-cols-2 gap-2 md:grid-cols-3 md:gap-3">
       {items.map((it, i) => (
         <motion.div
           key={it.subject.id}
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2, delay: i * 0.03 }}
-          className="flex items-center gap-3 rounded-2xl border border-line bg-surface p-3 md:p-4"
+          transition={{ duration: scaledSec(0.2, motionScale), delay: scaledSec(i * 0.03, motionScale) }}
+          className="flex items-center gap-2.5 rounded-2xl border border-line bg-surface p-2.5 md:gap-3 md:p-4"
         >
-          <Ring rate={it.rate} />
+          <Ring rate={it.rate} motionScale={motionScale} />
           <div className="min-w-0">
             <div className="flex items-center gap-1 truncate text-sm font-medium">
               {it.subject.name}

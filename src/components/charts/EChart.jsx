@@ -1,5 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import echarts from './echarts';
+import { useMotionScale } from '../../theme/ThemeProvider';
+import { scaledMs } from '../../theme/motion';
 
 /**
  * ECharts 容器：
@@ -12,6 +14,9 @@ const EChart = forwardRef(function EChart({ option, className = '', replaceMerge
   const chartRef = useRef(null);
   const clickRef = useRef(onGridClick);
   clickRef.current = onGridClick;
+  const motionScale = useMotionScale();
+  const scaleRef = useRef(motionScale);
+  scaleRef.current = motionScale;
 
   useEffect(() => {
     const el = elRef.current;
@@ -31,7 +36,7 @@ const EChart = forwardRef(function EChart({ option, className = '', replaceMerge
         if (!w || !h || (w === lastW && h === lastH)) return;
         lastW = w;
         lastH = h;
-        chart.resize({ animation: { duration: 220, easing: 'cubicOut' } });
+        chart.resize({ animation: { duration: scaledMs(220, scaleRef.current), easing: 'cubicOut' } });
       });
     });
     ro.observe(el);

@@ -1,6 +1,13 @@
 // 数据结构防崩：所有从 localStorage / 备份文件读入的数据都先经过这里清洗。
-import { ACCENT_KEYS } from '../theme/palette';
-import { cloneDefaultSettings, cloneDefaultSubjects, DEFAULT_CHART_PREFS, EXAM_TYPES } from './defaults';
+import { ACCENT_KEYS, normalizeHex } from '../theme/palette';
+import { ANIMATION_SPEED_KEYS } from '../theme/motion';
+import {
+  cloneDefaultSettings,
+  cloneDefaultSubjects,
+  DEFAULT_CHART_COLORS,
+  DEFAULT_CHART_PREFS,
+  EXAM_TYPES,
+} from './defaults';
 import { isValidDateStr, nowISO, todayStr } from '../lib/id';
 
 const TYPE_KEYS = new Set(EXAM_TYPES.map((t) => t.key));
@@ -83,6 +90,15 @@ export function normalizeExam(x, subjectIds) {
   };
 }
 
+function normalizePaletteMode(raw) {
+  const m = isObj(raw) ? raw : {};
+  return {
+    bg: normalizeHex(m.bg) || '',
+    surface: normalizeHex(m.surface) || '',
+    text: normalizeHex(m.text) || '',
+  };
+}
+
 export function normalizeSettings(s) {
   const d = cloneDefaultSettings();
   if (!isObj(s)) return d;
@@ -96,12 +112,26 @@ export function normalizeSettings(s) {
   if (isObj(s.chartPrefs)) {
     for (const k of Object.keys(chartPrefs)) if (typeof s.chartPrefs[k] === 'boolean') chartPrefs[k] = s.chartPrefs[k];
   }
+  const chartColors = { ...DEFAULT_CHART_COLORS };
+  if (isObj(s.chartColors)) {
+    for (const k of Object.keys(chartColors)) chartColors[k] = normalizeHex(s.chartColors[k]) || '';
+  }
+  const accent =
+    s.accent === 'custom' || ACCENT_KEYS.includes(s.accent) ? s.accent : d.accent;
+  const customPalette = {
+    light: normalizePaletteMode(s.customPalette?.light),
+    dark: normalizePaletteMode(s.customPalette?.dark),
+  };
   return {
     themeMode: ['light', 'dark', 'system'].includes(s.themeMode) ? s.themeMode : d.themeMode,
-    accent: ACCENT_KEYS.includes(s.accent) ? s.accent : d.accent,
+    accent,
+    customAccent: normalizeHex(s.customAccent) || d.customAccent,
+    customPalette,
+    animationSpeed: ANIMATION_SPEED_KEYS.includes(s.animationSpeed) ? s.animationSpeed : d.animationSpeed,
     rankMissingMode: s.rankMissingMode === 'carry' ? 'carry' : 'skip',
     targets,
     chartPrefs,
+    chartColors,
   };
 }
 

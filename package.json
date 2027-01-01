@@ -1,8 +1,8 @@
 {
   "name": "score-trail",
   "private": true,
-  "version": "0.1.0",
-  "description": "分迹 ScoreTrail · 个人考试成绩追踪与分析",
+  "version": "0.2.0",
+  "description": "分迹 · 个人考试成绩分析",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -2,7 +2,8 @@ import { useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
-import { ThemeProvider } from './theme/ThemeProvider';
+import { ThemeProvider, useMotionScale } from './theme/ThemeProvider';
+import { tweenTransition } from './theme/motion';
 import { AppShell } from './components/layout/AppShell';
 import { Toaster } from './components/ui/Toaster';
 import { useUiStore } from './store/uiStore';
@@ -20,10 +21,33 @@ const PAGES = {
   settings: SettingsPage,
 };
 
-export default function App() {
+function AppContent() {
   const page = useUiStore((s) => s.page);
   const editingExamId = useUiStore((s) => s.editingExamId);
   const Page = PAGES[page] ?? DashboardPage;
+  const pageKey = page === 'entry' ? `entry:${editingExamId ?? 'new'}` : page;
+  const motionScale = useMotionScale();
+
+  return (
+    <AppShell>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={pageKey}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={tweenTransition(motionScale, 0.2, 'easeOut')}
+        >
+          <Page />
+        </motion.div>
+      </AnimatePresence>
+    </AppShell>
+  );
+}
+
+export default function App() {
+  const page = useUiStore((s) => s.page);
+  const editingExamId = useUiStore((s) => s.editingExamId);
   const pageKey = page === 'entry' ? `entry:${editingExamId ?? 'new'}` : page;
   const lastBackRef = useRef(0);
 
@@ -70,19 +94,7 @@ export default function App() {
 
   return (
     <ThemeProvider>
-      <AppShell>
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={pageKey}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.2, ease: 'easeOut' }}
-          >
-            <Page />
-          </motion.div>
-        </AnimatePresence>
-      </AppShell>
+      <AppContent />
       <Toaster />
     </ThemeProvider>
   );

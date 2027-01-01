@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
   BookOpen,
   Bot,
   Check,
+  ChevronDown,
   Database,
   Eye,
   EyeOff,
   FileJson,
   FileSpreadsheet,
+  Gauge,
   GitMerge,
   Loader2,
   Monitor,
@@ -19,6 +22,7 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Sliders,
   Sun,
   Target,
   Trash2,
@@ -28,7 +32,9 @@ import { useAppStore } from '../../store/useAppStore';
 import { DEFAULT_AI_CONFIG, useAiConfigStore } from '../../store/aiConfigStore';
 import { useUiStore } from '../../store/uiStore';
 import { DEFAULT_SUBJECTS } from '../../store/defaults';
-import { ACCENTS } from '../../theme/palette';
+import { ACCENTS, BASE, normalizeHex } from '../../theme/palette';
+import { ANIMATION_SPEEDS, scaledMs, tweenTransition } from '../../theme/motion';
+import { useMotionScale, useTheme } from '../../theme/ThemeProvider';
 import { buildCsv } from '../../lib/csv';
 import { buildBackup, mergeBackupData, parseBackup } from '../../lib/backup';
 import { normalizeBaseUrl, testAiConnection } from '../../lib/aiClient';
@@ -61,6 +67,91 @@ const RANK_MODES = [
     desc: '在当前筛选序列内严格按考试日期正序向前查找最近有效排名延续显示（最早一场缺失则跳过）；绝不修改原始空记录，Tooltip 标注“沿用上次”，且绝不纳入统计摘要计算。',
   },
 ];
+
+const PALETTE_FIELDS = [
+  { key: 'bg', label: '页面背景色' },
+  { key: 'surface', label: '卡片底色' },
+  { key: 'text', label: '主文字色' },
+];
+
+function HexColorControl({ label, value, fallbackHex, isCustom, onChange, onReset }) {
+  const [text, setText] = useState(value || fallbackHex);
+
+  useEffect(() => {
+    setText(value || fallbackHex);
+  }, [value, fallbackHex]);
+
+  const commit = () => {
+    const norm = normalizeHex(text);
+    if (norm) {
+      setText(norm);
+      onChange(norm);
+    } else {
+      setText(value || fallbackHex);
+    }
+  };
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface/60 px-3 py-2">
+      <div className="flex min-w-0 items-center gap-2">
+        <label
+          className="relative h-7 w-7 shrink-0 cursor-pointer overflow-hidden rounded-lg border border-line shadow-xs"
+          style={{ backgroundColor: value || fallbackHex }}
+          title={`选择${label}`}
+        >
+          <input
+            type="color"
+            aria-label={`选择${label}`}
+            value={value || fallbackHex}
+            onChange={(e) => {
+              const norm = normalizeHex(e.target.value);
+              if (norm) {
+                setText(norm);
+                onChange(norm);
+              }
+            }}
+            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+          />
+        </label>
+        <div className="min-w-0">
+          <div className="text-xs font-medium text-fg">{label}</div>
+          <div className="text-[10px] text-fg-3">{isCustom ? '已自定义' : '跟随默认'}</div>
+        </div>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-1.5">
+        <input
+          type="text"
+          aria-label={`${label} Hex 色值`}
+          value={text}
+          maxLength={7}
+          spellCheck={false}
+          autoComplete="off"
+          onChange={(e) => {
+            const v = e.target.value;
+            setText(v);
+            const norm = normalizeHex(v);
+            if (norm) onChange(norm);
+          }}
+          onBlur={commit}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          className="field h-8 w-[88px] px-2 font-mono text-xs uppercase"
+        />
+        {onReset && (
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={!isCustom}
+            onClick={onReset}
+            className="h-8 px-2 text-[11px]"
+          >
+            还原
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function SubjectRow({ subject, affectedCount, canDelete, onUpdate, onRequestDelete }) {
   const [name, setName] = useState(subject.name);
@@ -95,8 +186,9 @@ function SubjectRow({ subject, affectedCount, canDelete, onUpdate, onRequestDele
   };
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 sm:flex-nowrap">
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+    <div className="flex flex-col gap-2 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+      {/* 科目名 + 满分（手机端第一行，电脑端左侧） */}
+      <div className="flex items-center gap-2 sm:min-w-0 sm:flex-1">
         <label htmlFor={`subj-name-${subject.id}`} className="sr-only">
           科目名称
         </label>
@@ -108,13 +200,13 @@ function SubjectRow({ subject, affectedCount, canDelete, onUpdate, onRequestDele
           onChange={(e) => setName(e.target.value)}
           onBlur={commitName}
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-          className="field h-9 w-28 font-medium sm:w-32"
+          className="field h-9 min-w-0 flex-1 font-medium sm:max-w-[140px]"
         />
         <label htmlFor={`subj-full-${subject.id}`} className="sr-only">
           {subject.name}默认满分
         </label>
-        <div className="flex items-center gap-1.5">
-          <span className="text-xs text-fg-3">满分</span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="whitespace-nowrap text-xs text-fg-3">满分</span>
           <input
             id={`subj-full-${subject.id}`}
             type="text"
@@ -128,14 +220,15 @@ function SubjectRow({ subject, affectedCount, canDelete, onUpdate, onRequestDele
             }}
             onBlur={commitFull}
             onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-            className={`field num h-9 w-20 text-center ${fullErr ? 'field-error' : ''}`}
+            className={`field num h-9 w-[72px] shrink-0 text-center ${fullErr ? 'field-error' : ''}`}
           />
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center gap-3">
+      {/* 赋分制开关 + 删除（手机端第二行两端对齐，电脑端右侧） */}
+      <div className="flex items-center justify-between gap-3 sm:shrink-0 sm:justify-end">
         <div className="flex items-center gap-2">
-          <span className="text-xs text-fg-2">赋分制</span>
+          <span className="whitespace-nowrap text-xs text-fg-2">赋分制</span>
           <Switch
             checked={subject.scaled}
             onChange={(v) => onUpdate(subject.id, { scaled: v })}
@@ -220,6 +313,10 @@ export default function SettingsPage() {
 
   const setThemeMode = useAppStore((s) => s.setThemeMode);
   const setAccent = useAppStore((s) => s.setAccent);
+  const setCustomAccent = useAppStore((s) => s.setCustomAccent);
+  const setCustomPaletteColor = useAppStore((s) => s.setCustomPaletteColor);
+  const resetCustomPalette = useAppStore((s) => s.resetCustomPalette);
+  const setAnimationSpeed = useAppStore((s) => s.setAnimationSpeed);
   const setRankMissingMode = useAppStore((s) => s.setRankMissingMode);
   const setTarget = useAppStore((s) => s.setTarget);
   const addSubject = useAppStore((s) => s.addSubject);
@@ -238,11 +335,21 @@ export default function SettingsPage() {
   const resetEndpointDefaults = useAiConfigStore((s) => s.resetEndpointDefaults);
 
   const toast = useUiStore((s) => s.toast);
+  const theme = useTheme();
+  const motionScale = useMotionScale();
+
+  // 进阶自定义配色展开状态
+  const activeMode = theme.mode; // 'light' | 'dark'
+  const activeModePalette = settings.customPalette?.[activeMode] ?? { bg: '', surface: '', text: '' };
+  const hasModeCustomPalette = Boolean(activeModePalette.bg || activeModePalette.surface || activeModePalette.text);
+  const [advancedOpen, setAdvancedOpen] = useState(hasModeCustomPalette);
+
+  const currentSpeedObj = ANIMATION_SPEEDS.find((s) => s.key === settings.animationSpeed) ?? ANIMATION_SPEEDS[1];
 
   // AI 配置交互状态
   const [showApiKey, setShowApiKey] = useState(false);
   const [testingAi, setTestingAi] = useState(false);
-  const [aiTestResult, setAiTestResult] = useState(null); // { ok, message }
+  const [aiTestResult, setAiTestResult] = useState(null);
 
   // 新增科目表单
   const [newName, setNewName] = useState('');
@@ -255,7 +362,7 @@ export default function SettingsPage() {
   const [confirmClearSample, setConfirmClearSample] = useState(false);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [pendingRestore, setPendingRestore] = useState(null);
-  const [importMode, setImportMode] = useState('merge'); // 'merge' | 'overwrite'
+  const [importMode, setImportMode] = useState('merge');
 
   const fileRef = useRef(null);
 
@@ -348,7 +455,7 @@ export default function SettingsPage() {
 
   const handleFileChange = async (e) => {
     const file = e.target.files?.[0];
-    e.target.value = ''; // 允许重复选择同一文件
+    e.target.value = '';
     if (!file) return;
     try {
       const text = await file.text();
@@ -362,21 +469,30 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-4 md:space-y-5">
-      <PageHeader title="设置" subtitle="外观主题、科目满分、目标分数、缺失排名策略与数据备份" />
+      <PageHeader title="设置" subtitle="外观主题、动画速度、科目满分、目标分数与数据备份" />
 
-      {/* 1. 外观与印象色 */}
+      {/* 1. 外观、主题配色与动画速度 */}
       <Card className="p-4 md:p-5">
-        <SectionTitle icon={Palette} title="外观与印象色" desc="即时生效且无闪烁，ECharts 图表将同步使用解析后的色值重绘。" />
+        <SectionTitle
+          icon={Palette}
+          title="外观与主题配色"
+          desc="内置 12 套预设印象色与自由调色盘，即时生效无闪烁；ECharts 图表将同步重绘。"
+        />
 
-        <div className="space-y-4">
+        <div className="space-y-5">
+          {/* 外观模式 */}
           <div>
             <div className="mb-2 text-xs font-medium text-fg-2">外观模式</div>
-            <Segmented value={settings.themeMode} onChange={setThemeMode} options={THEME_MODES} />
+            <Segmented value={settings.themeMode} onChange={setThemeMode} options={THEME_MODES} className="w-full sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none" />
           </div>
 
+          {/* 12 套印象色 + 自定义印象色 */}
           <div>
-            <div className="mb-2 text-xs font-medium text-fg-2">印象色（5 套主题）</div>
-            <div className="flex flex-wrap gap-2.5">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-fg-2">印象色（12 套预设）</span>
+              {settings.accent === 'custom' && <Badge tone="accent">当前使用自定义色 {theme.accent}</Badge>}
+            </div>
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
               {ACCENTS.map((a) => {
                 const active = settings.accent === a.key;
                 return (
@@ -385,23 +501,122 @@ export default function SettingsPage() {
                     type="button"
                     aria-pressed={active}
                     onClick={() => setAccent(a.key)}
-                    className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition ${
+                    className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-medium transition ${
                       active
                         ? 'border-accent bg-accent-soft text-fg'
                         : 'border-line bg-surface text-fg-2 hover:bg-muted hover:text-fg'
                     }`}
                   >
                     <span
-                      className="flex h-5 w-5 items-center justify-center rounded-full shadow-inner"
+                      className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full shadow-inner"
                       style={{ backgroundColor: a.hex }}
                     >
-                      {active && <Check size={12} strokeWidth={3} className="text-white" />}
+                      {active && <Check size={10} strokeWidth={3} className="text-white" />}
                     </span>
-                    <span>{a.name}</span>
+                    <span className="truncate">{a.name}</span>
                   </button>
                 );
               })}
             </div>
+
+            <div className="mt-2.5">
+              <HexColorControl
+                label="自定义印象色"
+                value={settings.accent === 'custom' ? settings.customAccent : theme.accent}
+                fallbackHex="#3B82F6"
+                isCustom={settings.accent === 'custom'}
+                onChange={(hex) => setCustomAccent(hex)}
+                onReset={settings.accent === 'custom' ? () => setAccent('cobalt') : undefined}
+              />
+            </div>
+          </div>
+
+          {/* 进阶自定义配色（页面背景 / 卡片底色 / 主文字色） */}
+          <div className="overflow-hidden rounded-xl border border-line">
+            <button
+              type="button"
+              aria-expanded={advancedOpen}
+              onClick={() => setAdvancedOpen((v) => !v)}
+              className="flex w-full items-center justify-between gap-2 bg-muted/35 px-3.5 py-2.5 text-left text-xs font-medium text-fg transition hover:bg-muted/60"
+            >
+              <span className="flex flex-wrap items-center gap-2">
+                <Sliders size={14} className="text-accent" />
+                <span>进阶自定义配色（背景 / 卡片 / 文字）</span>
+                {hasModeCustomPalette && <Badge tone="accent">已定制</Badge>}
+              </span>
+              <ChevronDown
+                size={15}
+                className={`shrink-0 text-fg-3 transition-transform duration-200 ${advancedOpen ? 'rotate-180' : ''}`}
+              />
+            </button>
+            <AnimatePresence initial={false}>
+              {advancedOpen && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={tweenTransition(motionScale, 0.2)}
+                  className="overflow-hidden"
+                >
+                  <div className="space-y-2.5 border-t border-line p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-fg-3">
+                      <span>
+                        当前编辑：<strong className="text-fg-2">{activeMode === 'dark' ? '暗色模式' : '亮色模式'}</strong>
+                        （两种模式独立保存，次级文字与边框自动协调派生）
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!hasModeCustomPalette}
+                        onClick={() => {
+                          resetCustomPalette(activeMode);
+                          toast(`已恢复${activeMode === 'dark' ? '暗色' : '亮色'}模式默认配色`);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-accent transition hover:bg-accent-soft disabled:opacity-35"
+                      >
+                        <RotateCcw size={11} />
+                        恢复当前模式默认
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+                      {PALETTE_FIELDS.map((f) => {
+                        const rawVal = activeModePalette[f.key] || '';
+                        return (
+                          <HexColorControl
+                            key={f.key}
+                            label={f.label}
+                            value={rawVal}
+                            fallbackHex={BASE[activeMode][f.key]}
+                            isCustom={!!rawVal}
+                            onChange={(hex) => setCustomPaletteColor(activeMode, f.key, hex)}
+                            onReset={() => setCustomPaletteColor(activeMode, f.key, '')}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          {/* 动画速度三档 */}
+          <div className="border-t border-line pt-4">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-medium text-fg-2">
+                <Gauge size={14} className="text-accent" />
+                动画速度
+              </span>
+              <span className="num text-[11px] text-fg-3">{currentSpeedObj.desc}</span>
+            </div>
+            <Segmented
+              value={settings.animationSpeed || 'balanced'}
+              onChange={setAnimationSpeed}
+              options={ANIMATION_SPEEDS.map((s) => ({ value: s.key, label: s.label }))}
+              className="w-full sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none"
+            />
+            <p className="num mt-1.5 text-[11px] text-fg-3">
+              参考手机系统动画缩放倍率：当前 {currentSpeedObj.scale}x（页面过渡 {scaledMs(200, currentSpeedObj.scale)}ms / 图表动画 {scaledMs(600, currentSpeedObj.scale)}ms）
+            </p>
           </div>
         </div>
       </Card>
@@ -462,7 +677,6 @@ export default function SettingsPage() {
           ))}
         </div>
 
-        {/* 一键恢复已删除的默认科目 */}
         {missingBuiltins.length > 0 && (
           <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-line bg-muted/35 px-3.5 py-2.5">
             <span className="text-xs text-fg-3">一键恢复默认科目：</span>
@@ -483,50 +697,55 @@ export default function SettingsPage() {
           </div>
         )}
 
-        {/* 新增自定义科目 */}
+        {/* 新增自定义科目（手机两行整齐排布，电脑单行） */}
         <form onSubmit={handleAddSubject} noValidate className="mt-4 border-t border-line pt-4">
           <div className="mb-2 text-xs font-medium text-fg-2">新增自定义科目</div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <label htmlFor="new-subj-name" className="sr-only">
-              新科目名称
-            </label>
-            <input
-              id="new-subj-name"
-              type="text"
-              maxLength={20}
-              placeholder="科目名，如 地理"
-              value={newName}
-              onChange={(e) => {
-                setNewName(e.target.value);
-                if (newErr) setNewErr('');
-              }}
-              className="field h-9 w-36"
-            />
-            <label htmlFor="new-subj-full" className="sr-only">
-              新科目默认满分
-            </label>
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs text-fg-3">满分</span>
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
+            <div className="flex items-center gap-2 sm:flex-none">
+              <label htmlFor="new-subj-name" className="sr-only">
+                新科目名称
+              </label>
               <input
-                id="new-subj-full"
+                id="new-subj-name"
                 type="text"
-                inputMode="decimal"
-                value={newFull}
+                maxLength={20}
+                placeholder="科目名，如 地理"
+                value={newName}
                 onChange={(e) => {
-                  setNewFull(e.target.value);
+                  setNewName(e.target.value);
                   if (newErr) setNewErr('');
                 }}
-                className="field num h-9 w-20 text-center"
+                className="field h-9 min-w-0 flex-1 sm:w-36 sm:flex-none"
               />
+              <label htmlFor="new-subj-full" className="sr-only">
+                新科目默认满分
+              </label>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <span className="whitespace-nowrap text-xs text-fg-3">满分</span>
+                <input
+                  id="new-subj-full"
+                  type="text"
+                  inputMode="decimal"
+                  value={newFull}
+                  onChange={(e) => {
+                    setNewFull(e.target.value);
+                    if (newErr) setNewErr('');
+                  }}
+                  className="field num h-9 w-[72px] shrink-0 text-center"
+                />
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-fg-2">赋分制</span>
-              <Switch checked={newScaled} onChange={setNewScaled} ariaLabel="新科目赋分制" />
+
+            <div className="flex items-center justify-between gap-3 sm:justify-start">
+              <div className="flex items-center gap-2">
+                <span className="whitespace-nowrap text-xs text-fg-2">赋分制</span>
+                <Switch checked={newScaled} onChange={setNewScaled} ariaLabel="新科目赋分制" />
+              </div>
+              <Button type="submit" variant="primary" size="sm" className="h-9 shrink-0">
+                <Plus size={14} />
+                添加科目
+              </Button>
             </div>
-            <Button type="submit" variant="primary" size="sm" className="h-9">
-              <Plus size={14} />
-              添加科目
-            </Button>
           </div>
           {newErr && <p className="mt-1.5 text-xs text-danger">{newErr}</p>}
         </form>
@@ -560,7 +779,7 @@ export default function SettingsPage() {
         </div>
       </Card>
 
-      {/* 5. AI 智能填表配置（独立保存在本机，导出备份绝不包含） */}
+      {/* 5. AI 智能填表配置 */}
       <Card className="p-4 md:p-5">
         <SectionTitle
           icon={Bot}
@@ -725,30 +944,32 @@ export default function SettingsPage() {
           />
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-medium text-fg-2">
-              <span>示例数据清理</span>
-              <Badge>{sampleCount > 0 ? `${sampleCount} 条示例` : '已清空'}</Badge>
+        {/* 仅在旧版本遗留了示例数据时才显示清理按钮 */}
+        {sampleCount > 0 && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+            <div>
+              <div className="flex items-center gap-2 text-xs font-medium text-fg-2">
+                <span>旧版示例数据清理</span>
+                <Badge>{sampleCount} 条示例</Badge>
+              </div>
+              <p className="mt-0.5 text-[11px] text-fg-3">仅删除旧版预置的测试考试，你手动录入的考试与科目设置不受影响。</p>
             </div>
-            <p className="mt-0.5 text-[11px] text-fg-3">仅删除首次预置的示例考试，你手动录入的考试与科目设置不受影响。</p>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setConfirmClearSample(true)}
+            >
+              清空示例数据 ({sampleCount})
+            </Button>
           </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={sampleCount === 0}
-            onClick={() => setConfirmClearSample(true)}
-          >
-            {sampleCount > 0 ? `清空示例数据 (${sampleCount})` : '示例数据已清空'}
-          </Button>
-        </div>
+        )}
 
         {/* 危险区 */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/25 bg-danger/5 p-3.5">
           <div>
             <div className="text-xs font-semibold text-danger">危险操作 · 清空全部数据</div>
             <p className="mt-0.5 text-[11px] text-fg-2">
-              删除所有考试记录并将科目、目标分重置为初始默认值（保留当前外观主题与印象色）。
+              删除所有考试记录并将科目、目标分重置为初始默认值（保留当前外观主题、配色与动画速度）。
             </p>
           </div>
           <Button variant="danger-soft" size="sm" onClick={() => setConfirmClearAll(true)}>
@@ -789,8 +1010,8 @@ export default function SettingsPage() {
       {/* 清空示例数据确认 */}
       <ConfirmDialog
         open={confirmClearSample}
-        title="清空示例数据？"
-        message={`将移除 ${sampleCount} 条预置示例考试，保留你自己录入的所有考试记录和科目设置，且之后不会再次自动生成示例。`}
+        title="清空旧版示例数据？"
+        message={`将移除 ${sampleCount} 条旧版预置示例考试，保留你自己录入的所有考试记录和科目设置。`}
         confirmText="确认清空示例"
         onConfirm={() => {
           const n = clearSampleExams();

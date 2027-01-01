@@ -13,6 +13,8 @@ import { Segmented } from '../../components/ui/Segmented';
 import { Badge } from '../../components/ui/Badge';
 import { ConfirmDialog } from '../../components/ui/Modal';
 import { AiFillSlot } from './AiFillSlot';
+import { useMotionScale } from '../../theme/ThemeProvider';
+import { tweenTransition } from '../../theme/motion';
 
 const numToStr = (v) => (isNum(v) ? String(v) : '');
 
@@ -77,6 +79,7 @@ export default function EntryPage() {
   const editingExamId = useUiStore((s) => s.editingExamId);
   const navigate = useUiStore((s) => s.navigate);
   const toast = useUiStore((s) => s.toast);
+  const motionScale = useMotionScale();
 
   const existingExam = useMemo(
     () => (editingExamId ? exams.find((e) => e.id === editingExamId) ?? null : null),
@@ -618,7 +621,7 @@ export default function EntryPage() {
                       initial={{ height: 0, opacity: 0 }}
                       animate={{ height: 'auto', opacity: 1 }}
                       exit={{ height: 0, opacity: 0 }}
-                      transition={{ duration: 0.18 }}
+                      transition={tweenTransition(motionScale, 0.18)}
                       className="overflow-hidden"
                     >
                       <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl bg-muted/60 px-3 py-2">
@@ -813,7 +816,7 @@ export default function EntryPage() {
                 initial={{ height: 0, opacity: 0 }}
                 animate={{ height: 'auto', opacity: 1 }}
                 exit={{ height: 0, opacity: 0 }}
-                transition={{ duration: 0.2 }}
+                transition={tweenTransition(motionScale, 0.2)}
                 className="overflow-hidden"
               >
                 <div className="border-t border-line px-4 py-3.5">

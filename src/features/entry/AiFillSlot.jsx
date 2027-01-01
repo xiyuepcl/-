@@ -6,6 +6,8 @@ import { useUiStore } from '../../store/uiStore';
 import { normalizeApiKey, parseExamTextWithAi } from '../../lib/aiClient';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
+import { useMotionScale } from '../../theme/ThemeProvider';
+import { tweenTransition } from '../../theme/motion';
 
 /**
  * 录入页顶部「AI 一键填表」可展开/收起卡片面板。
@@ -18,6 +20,7 @@ export function AiFillSlot({ subjects, onApplyDraft, lastFilledCount = 0 }) {
 
   const navigate = useUiStore((s) => s.navigate);
   const toast = useUiStore((s) => s.toast);
+  const motionScale = useMotionScale();
 
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
@@ -102,7 +105,7 @@ export function AiFillSlot({ subjects, onApplyDraft, lastFilledCount = 0 }) {
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            transition={tweenTransition(motionScale, 0.22, [0.22, 1, 0.36, 1])}
             className="overflow-hidden"
           >
             <div className="space-y-3 border-t border-line px-4 py-3.5">
