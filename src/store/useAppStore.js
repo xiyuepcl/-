@@ -7,6 +7,7 @@ import {
   DEFAULT_SUBJECTS,
   DOCK_MATERIAL_KEYS,
   MOBILE_FILTER_MODE_KEYS,
+  PAGE_TRANSITION_KEYS,
   emptyDeletions,
 } from './defaults';
 import { loadState, saveState } from './storage';
@@ -19,6 +20,14 @@ import { nowISO, uid } from '../lib/id';
 const builtinOrder = (id) => {
   const i = DEFAULT_SUBJECTS.findIndex((s) => s.id === id);
   return i < 0 ? Infinity : i;
+};
+
+const pick = (s) => ({ subjects: s.subjects, exams: s.exams, settings: s.settings, meta: s.meta });
+let timer = 0;
+const flushSave = () => {
+  clearTimeout(timer);
+  timer = 0;
+  saveState(pick(useAppStore.getState()));
 };
 
 export const useAppStore = create((set, get) => ({
@@ -64,6 +73,11 @@ export const useAppStore = create((set, get) => ({
   setAnimationSpeed: (animationSpeed) => {
     if (!ANIMATION_SPEED_KEYS.includes(animationSpeed)) return;
     set((s) => ({ settings: { ...s.settings, animationSpeed } }));
+  },
+  setPageTransition: (pageTransition) => {
+    if (!PAGE_TRANSITION_KEYS.includes(pageTransition)) return;
+    set((s) => ({ settings: { ...s.settings, pageTransition } }));
+    flushSave();
   },
   setDockMaterial: (dockMaterial) => {
     if (!DOCK_MATERIAL_KEYS.includes(dockMaterial)) return;
@@ -173,6 +187,7 @@ export const useAppStore = create((set, get) => ({
         customAccent: s.settings.customAccent,
         customPalette: s.settings.customPalette,
         animationSpeed: s.settings.animationSpeed,
+        pageTransition: s.settings.pageTransition,
         dockMaterial: s.settings.dockMaterial,
         mobileFilterDefault: s.settings.mobileFilterDefault,
         chartColors: s.settings.chartColors,
@@ -188,19 +203,13 @@ export const useAppStore = create((set, get) => ({
 }));
 
 // ---------- 自动持久化（防抖 + 页面隐藏时立即落盘） ----------
-const pick = (s) => ({ subjects: s.subjects, exams: s.exams, settings: s.settings, meta: s.meta });
-let timer = 0;
 useAppStore.subscribe((s, prev) => {
   if (s.subjects === prev.subjects && s.exams === prev.exams && s.settings === prev.settings && s.meta === prev.meta) return;
   clearTimeout(timer);
   timer = setTimeout(() => saveState(pick(useAppStore.getState())), 150);
 });
 if (typeof window !== 'undefined') {
-  const flush = () => {
-    clearTimeout(timer);
-    saveState(pick(useAppStore.getState()));
-  };
-  window.addEventListener('pagehide', flush);
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flush());
+  window.addEventListener('pagehide', flushSave);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flushSave());
 }
 saveState(pick(useAppStore.getState()));

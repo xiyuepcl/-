@@ -17,8 +17,10 @@ function Logo({ compact }) {
   return (
     <div className="flex items-center gap-2.5 px-1">
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-on-accent shadow-sm">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-          <polyline points="4,16 9,11 13,14 20,7" />
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true">
+          <path d="M4.2 16.8C6.6 16.2 8.2 12.1 10.6 12.5C12.5 12.8 13.1 14.5 15 13.4C17 12.1 18.2 9.1 19.6 6.7" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="4.2" cy="16.8" r="1.5" fill="currentColor" />
+          <path d="M19.6 4.1L20.35 6L22.25 6.75L20.35 7.5L19.6 9.4L18.85 7.5L16.95 6.75L18.85 6Z" fill="currentColor" />
         </svg>
       </span>
       {!compact && <div className="min-w-0 text-[16px] font-semibold tracking-tight">分迹</div>}
@@ -99,8 +101,10 @@ export function AppShell({ children }) {
         <div className="flex h-11 items-center justify-between gap-2 px-3.5">
           <div className="flex min-w-0 items-center gap-2">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-accent text-on-accent">
-              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="4,16 9,11 13,14 20,7" />
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" aria-hidden="true">
+                <path d="M4.2 16.8C6.6 16.2 8.2 12.1 10.6 12.5C12.5 12.8 13.1 14.5 15 13.4C17 12.1 18.2 9.1 19.6 6.7" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+                <circle cx="4.2" cy="16.8" r="1.6" fill="currentColor" />
+                <path d="M19.6 4.1L20.35 6L22.25 6.75L20.35 7.5L19.6 9.4L18.85 7.5L16.95 6.75L18.85 6Z" fill="currentColor" />
               </svg>
             </span>
             <span className="shrink-0 text-sm font-semibold tracking-tight">分迹</span>
@@ -128,7 +132,7 @@ export function AppShell({ children }) {
           paddingBottom: 'calc(104px + env(safe-area-inset-bottom, 0px))',
         }}
       >
-        <div className="mx-auto w-full max-w-6xl px-3.5 pt-2.5 md:px-8 md:pt-8">{children}</div>
+        {children}
       </main>
 
       {/* 手机竖屏：酷安风格悬浮胶囊 Dock 栏 */}

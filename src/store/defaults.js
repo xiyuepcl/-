@@ -2,7 +2,7 @@
 export const SCHEMA_VERSION = 1;
 export const STORAGE_KEY = 'scoretrail:data:v1';
 export const APP_ID = 'ScoreTrail';
-export const APP_VERSION = '0.2.0';
+export const APP_VERSION = '1.5';
 
 export const EXAM_TYPES = [
   { key: 'major', label: '大考' },
@@ -57,6 +57,17 @@ export const MOBILE_FILTER_MODES = Object.freeze([
 ]);
 export const MOBILE_FILTER_MODE_KEYS = MOBILE_FILTER_MODES.map((m) => m.key);
 
+export const PAGE_TRANSITIONS = Object.freeze([
+  { key: 'slide', label: '平滑滑动', durationMs: 310, desc: '类似手机桌面左右推屏，带轻微视差与淡出，自然顺手（默认）' },
+  { key: 'cover', label: '层叠翻页', durationMs: 320, desc: '原生卡片覆盖质感，前进滑入压顶、后退顶层滑出揭露底层' },
+  { key: 'flip', label: '3D 立体翻页', durationMs: 340, desc: '1200px 景深轴心微幅立体翻正，兼顾层次感与阅读清晰度' },
+  { key: 'zoom', label: '缩放淡入', durationMs: 300, desc: '轻盈景深缩放落位，前进收拢入场、后退反向浮出' },
+  { key: 'fade', label: '默认微动', durationMs: 280, desc: '保留原版柔和淡入淡出与极轻微上浮，干净克制' },
+  { key: 'none', label: '无动画', durationMs: 0, desc: '跳过过渡与离场层，零延迟极速直切页面' },
+]);
+export const PAGE_TRANSITION_KEYS = PAGE_TRANSITIONS.map((t) => t.key);
+export const DEFAULT_PAGE_TRANSITION = 'slide';
+
 export const cloneDefaultSubjects = () => DEFAULT_SUBJECTS.map((s) => ({ ...s }));
 export const cloneDefaultSettings = () => ({
   themeMode: 'system', // 'light' | 'dark' | 'system'
@@ -67,6 +78,7 @@ export const cloneDefaultSettings = () => ({
     dark: { bg: '', surface: '', text: '' },
   },
   animationSpeed: 'balanced', // 'elegant' | 'balanced' | 'enhanced'
+  pageTransition: DEFAULT_PAGE_TRANSITION, // 'slide' | 'cover' | 'flip' | 'zoom' | 'fade' | 'none'
   dockMaterial: 'liquid', // 'liquid' | 'blur' | 'translucent'
   mobileFilterDefault: 'collapsed', // 'collapsed' | 'expanded'
   rankMissingMode: 'skip', // 'skip' | 'carry'

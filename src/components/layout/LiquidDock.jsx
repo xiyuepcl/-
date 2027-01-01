@@ -28,7 +28,6 @@ export function LiquidDock() {
     setTabRef,
     pointerHandlers,
     handleTabClick,
-    entryPressed,
     dockSize,
     activeSize,
     dropletMapUrl,
@@ -75,13 +74,14 @@ export function LiquidDock() {
 
   const renderEntryButton = (variant) => {
     const isHighlight = variant === 'highlight';
-    const scaleCls = entryPressed ? 'scale-[0.92]' : '';
-    const ringCls = entryActive ? 'ring-2 ring-accent/40 ring-offset-2 ring-offset-surface/70' : '';
+    const activeAttr = entryActive ? 'true' : 'false';
 
     if (isHighlight) {
       return (
         <span
-          className={`dock-entry-btn mx-[2px] flex h-[40px] w-[54px] shrink-0 items-center justify-center rounded-full bg-accent text-on-accent ${ringCls} ${scaleCls}`}
+          ref={refs.entryCloneRef}
+          data-active={activeAttr}
+          className="dock-entry-btn mx-[2px] flex h-[40px] w-[54px] shrink-0 items-center justify-center rounded-full bg-accent text-on-accent"
         >
           <Plus size={20} strokeWidth={2.5} />
         </span>
@@ -92,10 +92,12 @@ export function LiquidDock() {
       <button
         ref={refs.entryRef}
         type="button"
+        role="tab"
+        aria-selected={entryActive}
         aria-label="录入新成绩"
-        aria-pressed={entryActive}
+        data-active={activeAttr}
         onClick={(e) => handleTabClick('entry', e)}
-        className={`dock-entry-btn mx-[2px] flex h-[40px] w-[54px] shrink-0 items-center justify-center rounded-full bg-accent text-on-accent ${ringCls} ${scaleCls}`}
+        className="dock-entry-btn mx-[2px] flex h-[40px] w-[54px] shrink-0 items-center justify-center rounded-full bg-accent text-on-accent"
       >
         <Plus size={20} strokeWidth={2.5} />
       </button>

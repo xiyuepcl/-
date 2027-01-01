@@ -285,12 +285,325 @@ input[type='date']::-webkit-calendar-picker-indicator {
   box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.42);
 }
 
-/* 居中实色主操作按钮弹性按压反馈（收紧外发光阴影，利落贴边） */
+/* 居中实色主操作按钮（transform 由物理弹簧 rAF 直接驱动，避免与 CSS transition 冲突） */
 .dock-entry-btn {
+  will-change: transform;
+  transform-origin: center center;
   box-shadow:
     0 3px 10px -3px color-mix(in srgb, var(--accent-primary) 58%, transparent),
     0 1px 3px rgba(15, 23, 42, 0.12);
   transition:
-    transform calc(150ms * var(--motion-scale, 1)) cubic-bezier(0.34, 1.4, 0.64, 1),
-    box-shadow calc(180ms * var(--motion-scale, 1)) ease;
+    box-shadow calc(200ms * var(--motion-scale, 1)) ease,
+    filter calc(200ms * var(--motion-scale, 1)) ease;
+}
+.dock-entry-btn[data-active='true'] {
+  filter: brightness(1.06) saturate(1.08);
+  box-shadow:
+    0 0 0 2.5px color-mix(in srgb, var(--accent-primary) 26%, transparent),
+    0 5px 14px -3px color-mix(in srgb, var(--accent-primary) 64%, transparent),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.34);
+}
+.dark .dock-entry-btn[data-active='true'] {
+  filter: brightness(1.09) saturate(1.08);
+  box-shadow:
+    0 0 0 2.5px color-mix(in srgb, var(--accent-primary) 34%, transparent),
+    0 6px 16px -3px color-mix(in srgb, var(--accent-primary) 62%, transparent),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.28);
+}
+
+/* ==================== 多风格主页面切换动画 ==================== */
+/* 仅在过渡期间挂载，结束后立即卸载还原静态文档流，不包裹 fixed Dock，保护 sticky 定位 */
+.pt-viewport-active {
+  position: relative;
+  overflow: hidden;
+  min-height: calc(100dvh - 44px - 104px);
+}
+@media (min-width: 768px) {
+  .pt-viewport-active {
+    min-height: calc(100dvh - 40px);
+  }
+}
+
+.pt-viewport-flip {
+  perspective: 1200px;
+}
+
+.pt-slot-enter,
+.pt-slot-exit {
+  background-color: var(--bg);
+  will-change: transform, opacity;
+}
+
+.pt-slot-enter {
+  position: relative;
+  min-height: 100%;
+}
+
+.pt-slot-exit {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pt-layer-top {
+  z-index: 20;
+}
+
+.pt-layer-bottom {
+  z-index: 10;
+}
+
+.pt-cover-shadow {
+  box-shadow: -14px 0 32px rgba(15, 23, 42, 0.14);
+}
+.dark .pt-cover-shadow {
+  box-shadow: -16px 0 36px rgba(0, 0, 0, 0.52);
+}
+
+.pt-flip-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform-origin: center center;
+}
+
+/* 1. 平滑滑动（slide） */
+.pt-slide-enter-fwd {
+  animation: pt-slide-enter-fwd var(--pt-duration, 310ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-slide-exit-fwd {
+  animation: pt-slide-exit-fwd var(--pt-duration, 310ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-slide-enter-bwd {
+  animation: pt-slide-enter-bwd var(--pt-duration, 310ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-slide-exit-bwd {
+  animation: pt-slide-exit-bwd var(--pt-duration, 310ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pt-slide-enter-fwd {
+  from {
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes pt-slide-exit-fwd {
+  from {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+  to {
+    transform: translate3d(-28%, 0, 0);
+    opacity: 0.72;
+  }
+}
+@keyframes pt-slide-enter-bwd {
+  from {
+    transform: translate3d(-28%, 0, 0);
+    opacity: 0.72;
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+@keyframes pt-slide-exit-bwd {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+/* 2. 层叠翻页（cover） */
+.pt-cover-enter-fwd {
+  animation: pt-cover-enter-fwd var(--pt-duration, 320ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-cover-exit-fwd {
+  animation: pt-cover-exit-fwd var(--pt-duration, 320ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-cover-enter-bwd {
+  animation: pt-cover-enter-bwd var(--pt-duration, 320ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-cover-exit-bwd {
+  animation: pt-cover-exit-bwd var(--pt-duration, 320ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pt-cover-enter-fwd {
+  from {
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes pt-cover-exit-fwd {
+  from {
+    transform: scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: scale(0.95);
+    opacity: 0.68;
+  }
+}
+@keyframes pt-cover-enter-bwd {
+  from {
+    transform: scale(0.95);
+    opacity: 0.68;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes pt-cover-exit-bwd {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+/* 3. 3D 立体翻页（flip） */
+.pt-flip-enter-fwd {
+  animation: pt-flip-enter-fwd var(--pt-duration, 340ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-flip-exit-fwd {
+  animation: pt-flip-exit-fwd var(--pt-duration, 340ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-flip-enter-bwd {
+  animation: pt-flip-enter-bwd var(--pt-duration, 340ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-flip-exit-bwd {
+  animation: pt-flip-exit-bwd var(--pt-duration, 340ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pt-flip-enter-fwd {
+  from {
+    transform: rotateY(55deg) scale(0.92);
+    opacity: 0;
+  }
+  to {
+    transform: rotateY(0deg) scale(1);
+    opacity: 1;
+  }
+}
+@keyframes pt-flip-exit-fwd {
+  from {
+    transform: rotateY(0deg) scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: rotateY(-55deg) scale(0.92);
+    opacity: 0;
+  }
+}
+@keyframes pt-flip-enter-bwd {
+  from {
+    transform: rotateY(-55deg) scale(0.92);
+    opacity: 0;
+  }
+  to {
+    transform: rotateY(0deg) scale(1);
+    opacity: 1;
+  }
+}
+@keyframes pt-flip-exit-bwd {
+  from {
+    transform: rotateY(0deg) scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: rotateY(55deg) scale(0.92);
+    opacity: 0;
+  }
+}
+
+/* 4. 缩放淡入（zoom） */
+.pt-zoom-enter-fwd {
+  animation: pt-zoom-enter-fwd var(--pt-duration, 300ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-zoom-exit-fwd {
+  animation: pt-zoom-exit-fwd var(--pt-duration, 300ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-zoom-enter-bwd {
+  animation: pt-zoom-enter-bwd var(--pt-duration, 300ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-zoom-exit-bwd {
+  animation: pt-zoom-exit-bwd var(--pt-duration, 300ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pt-zoom-enter-fwd {
+  from {
+    transform: scale(1.04);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes pt-zoom-exit-fwd {
+  from {
+    transform: scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: scale(0.96);
+    opacity: 0;
+  }
+}
+@keyframes pt-zoom-enter-bwd {
+  from {
+    transform: scale(0.96);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes pt-zoom-exit-bwd {
+  from {
+    transform: scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.04);
+    opacity: 0;
+  }
+}
+
+/* 5. 默认微动（fade） */
+.pt-fade-enter {
+  animation: pt-fade-enter var(--pt-duration, 280ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-fade-exit {
+  animation: pt-fade-exit var(--pt-duration, 280ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pt-fade-enter {
+  from {
+    transform: translate3d(0, 8px, 0);
+    opacity: 0;
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+@keyframes pt-fade-exit {
+  from {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+  to {
+    transform: translate3d(0, -4px, 0);
+    opacity: 0;
+  }
 }

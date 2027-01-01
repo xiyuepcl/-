@@ -42,6 +42,17 @@ const EChart = forwardRef(function EChart({ option, className = '', replaceMerge
     ro.observe(el);
     const onOrientation = () => !chart.isDisposed() && chart.resize();
     window.addEventListener('orientationchange', onOrientation);
+    const onTransitionEnd = () => {
+      if (chart.isDisposed()) return;
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      if (w && h && (chart.getWidth() !== w || chart.getHeight() !== h)) {
+        lastW = w;
+        lastH = h;
+        chart.resize();
+      }
+    };
+    window.addEventListener('scoretrail:page-transition-end', onTransitionEnd);
 
     let lastFire = { ts: 0, idx: -1 };
     const emitClick = (idx) => {
@@ -95,6 +106,7 @@ const EChart = forwardRef(function EChart({ option, className = '', replaceMerge
       cancelAnimationFrame(raf);
       ro.disconnect();
       window.removeEventListener('orientationchange', onOrientation);
+      window.removeEventListener('scoretrail:page-transition-end', onTransitionEnd);
       chart.off('click', onSeriesClick);
       zr.off('click', onClick);
       chart.dispose();

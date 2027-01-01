@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   BookOpen,
   Bot,
   Check,
@@ -33,7 +34,7 @@ import {
 import { useAppStore } from '../../store/useAppStore';
 import { DEFAULT_AI_CONFIG, useAiConfigStore } from '../../store/aiConfigStore';
 import { useUiStore } from '../../store/uiStore';
-import { DEFAULT_SUBJECTS, DOCK_MATERIALS, MOBILE_FILTER_MODES } from '../../store/defaults';
+import { DEFAULT_SUBJECTS, DOCK_MATERIALS, MOBILE_FILTER_MODES, PAGE_TRANSITIONS } from '../../store/defaults';
 import { ACCENTS, BASE, normalizeHex } from '../../theme/palette';
 import { ANIMATION_SPEEDS, scaledMs, tweenTransition } from '../../theme/motion';
 import { useMotionScale, useTheme } from '../../theme/ThemeProvider';
@@ -319,6 +320,7 @@ export default function SettingsPage() {
   const setCustomPaletteColor = useAppStore((s) => s.setCustomPaletteColor);
   const resetCustomPalette = useAppStore((s) => s.resetCustomPalette);
   const setAnimationSpeed = useAppStore((s) => s.setAnimationSpeed);
+  const setPageTransition = useAppStore((s) => s.setPageTransition);
   const setDockMaterial = useAppStore((s) => s.setDockMaterial);
   const setMobileFilterDefault = useAppStore((s) => s.setMobileFilterDefault);
   const setRankMissingMode = useAppStore((s) => s.setRankMissingMode);
@@ -385,6 +387,10 @@ export default function SettingsPage() {
   const [advancedOpen, setAdvancedOpen] = useState(hasModeCustomPalette);
 
   const currentSpeedObj = ANIMATION_SPEEDS.find((s) => s.key === settings.animationSpeed) ?? ANIMATION_SPEEDS[1];
+  const currentPageTransition = settings.pageTransition || 'slide';
+  const currentTransitionObj = PAGE_TRANSITIONS.find((t) => t.key === currentPageTransition) ?? PAGE_TRANSITIONS[0];
+  const currentTransitionMs =
+    currentTransitionObj.key === 'none' ? 0 : scaledMs(currentTransitionObj.durationMs, currentSpeedObj.scale);
   const currentDockMaterial = settings.dockMaterial || 'liquid';
   const currentDockObj = DOCK_MATERIALS.find((m) => m.key === currentDockMaterial) ?? DOCK_MATERIALS[0];
   const currentMobileFilterDefault = settings.mobileFilterDefault || 'collapsed';
@@ -659,8 +665,43 @@ export default function SettingsPage() {
               className="w-full sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none"
             />
             <p className="num mt-1.5 text-[11px] text-fg-3">
-              参考手机系统动画缩放倍率：当前 {currentSpeedObj.scale}x（页面过渡 {scaledMs(200, currentSpeedObj.scale)}ms / 图表动画 {scaledMs(600, currentSpeedObj.scale)}ms）
+              参考手机系统动画缩放倍率：当前 {currentSpeedObj.scale}x（页面过渡 {currentTransitionMs}ms / 图表动画 {scaledMs(600, currentSpeedObj.scale)}ms）
             </p>
+          </div>
+
+          {/* 页面切换动画 6 套预设 */}
+          <div className="border-t border-line pt-4">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-medium text-fg-2">
+                <ArrowLeftRight size={14} className="text-accent" />
+                页面切换动画
+              </span>
+              <span className="num text-[11px] text-fg-3">
+                {currentTransitionObj.label} · {currentTransitionMs}ms
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="group" aria-label="页面切换动画预设">
+              {PAGE_TRANSITIONS.map((t) => {
+                const active = currentPageTransition === t.key;
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setPageTransition(t.key)}
+                    className={`flex items-center justify-between gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
+                      active
+                        ? 'border-accent bg-accent-soft text-fg'
+                        : 'border-line bg-surface text-fg-2 hover:bg-muted hover:text-fg'
+                    }`}
+                  >
+                    <span className="truncate">{t.label}</span>
+                    {active && <Check size={13} strokeWidth={2.6} className="shrink-0 text-accent" />}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1.5 text-[11px] text-fg-3">{currentTransitionObj.desc}</p>
           </div>
 
           {/* 移动端底栏材质三档 */}

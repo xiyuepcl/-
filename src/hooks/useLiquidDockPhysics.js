@@ -2,7 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { buildDropletDisplacementMap } from '../lib/dropletDisplacement';
 
 const REGULAR_KEYS = ['dashboard', 'records', 'settings'];
-const REGULAR_SET = new Set(REGULAR_KEYS);
+const DOCK_KEYS = ['dashboard', 'records', 'entry', 'settings'];
+const DOCK_KEY_SET = new Set(DOCK_KEYS);
 const EDGE_RUBBERBAND_DIVISOR = 55;
 const EDGE_MAX_OFFSET = 3;
 const DROPLET_BEZEL = 10;
@@ -48,6 +49,7 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
   const feDispRef = useRef(null);
   const tabRefs = useRef({});
   const entryRef = useRef(null);
+  const entryCloneRef = useRef(null);
 
   const pageRef = useRef(page);
   pageRef.current = page;
@@ -59,7 +61,6 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
   const [dockSize, setDockSize] = useState({ w: 0, h: 0 });
   const [activeSize, setActiveSize] = useState({ w: 86, h: 60 });
   const [dropletMapUrl, setDropletMapUrl] = useState('');
-  const [entryPressed, setEntryPressed] = useState(false);
 
   const mapUrlRef = useRef('');
   const activeSizeRef = useRef({ w: 86, h: 60 });
@@ -74,6 +75,8 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
     maxX: 0,
     restW: 66,
     restH: 46,
+    entryW: 54,
+    entryH: 40,
     activeW: 86,
     activeH: 60,
     ready: false,
@@ -89,9 +92,12 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
     targetExpand: 0,
     stretch: 0,
     vStretch: 0,
-    vis: REGULAR_SET.has(page) ? 1 : 0,
-    vVis: 0,
-    targetVis: REGULAR_SET.has(page) ? 1 : 0,
+    entryBlend: page === 'entry' ? 1 : 0,
+    vEntryBlend: 0,
+    targetEntryBlend: page === 'entry' ? 1 : 0,
+    entryBump: 0,
+    vEntryBump: 0,
+    entryMergePending: false,
     rafId: 0,
     lastTs: 0,
     initialized: false,
@@ -101,7 +107,6 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
   const pointerRef = useRef({
     active: false,
     dragging: false,
-    startedOnEntry: false,
     pointerId: null,
     startClientX: 0,
     startClientY: 0,
@@ -124,11 +129,11 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
     pt.pulseActive = false;
   }, []);
 
-  const getNearestRegularKey = useCallback((x) => {
+  const getNearestKey = useCallback((x) => {
     const { centers } = layoutRef.current;
-    let bestKey = REGULAR_KEYS[0];
+    let bestKey = DOCK_KEYS[0];
     let bestDist = Infinity;
-    for (const key of REGULAR_KEYS) {
+    for (const key of DOCK_KEYS) {
       const c = centers[key];
       if (c == null) continue;
       const d = Math.abs(x - c);
@@ -148,7 +153,7 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
     const p = physicsRef.current;
     const expandRaw = clamp(p.expand, 0, 1.06);
     const pUnit = clamp(p.expand, 0, 1);
-    const vis = clamp(p.vis, 0, 1);
+    const entryBlend = clamp(p.entryBlend, 0, 1);
 
     // 1. 第一层：Dock 玻璃外壳联动呼吸微扩
     if (shellRef.current) {
@@ -156,9 +161,11 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
       shellRef.current.style.transform = `scale(${shellScale.toFixed(4)})`;
     }
 
-    // 2. 液滴当前插值尺寸与位置
-    const curW = layout.restW + (layout.activeW - layout.restW) * expandRaw;
-    const curH = layout.restH + (layout.activeH - layout.restH) * expandRaw;
+    // 2. 液滴当前插值尺寸与位置（在蓝色 [ + ] 按钮上动态对齐其实测静止尺寸，常规 Tab 保持 66×46px）
+    const curRestW = layout.restW + (layout.entryW - layout.restW) * entryBlend;
+    const curRestH = layout.restH + (layout.entryH - layout.restH) * entryBlend;
+    const curW = curRestW + (layout.activeW - curRestW) * expandRaw;
+    const curH = curRestH + (layout.activeH - curRestH) * expandRaw;
     const curLeft = p.x - curW / 2;
     const curTop = (layout.dockH - curH) / 2;
 
@@ -166,23 +173,37 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
     const velSx = 1 + stretch;
     const velSy = 1 - stretch * 0.45;
 
+    // 缩进 / 融出蓝色 [ + ] 按钮末段平滑消融，避免静止态残留生硬灰边
+    const entryFade = clamp(pUnit / 0.12, 0, 1);
+    const dropletOpacity = 1 - entryBlend * (1 - entryFade);
+
     // 3. 第三层外框：液滴定位 + 速度弹性微拉伸
     if (dropletRef.current) {
       dropletRef.current.style.width = `${curW.toFixed(2)}px`;
       dropletRef.current.style.height = `${curH.toFixed(2)}px`;
       dropletRef.current.style.transform = `translate3d(${curLeft.toFixed(2)}px, ${curTop.toFixed(2)}px, 0) scale(${velSx.toFixed(4)}, ${velSy.toFixed(4)})`;
-      dropletRef.current.style.opacity = vis.toFixed(3);
+      dropletRef.current.style.opacity = dropletOpacity.toFixed(3);
     }
 
-    // 4. 静止底托 ↔ 激活态水晶玻璃 交叉淡入淡出
+    // 4. 静止底托 ↔ 激活态水晶玻璃 交叉淡入淡出（目标为 [ + ] 时静止底托同步消隐至 0）
     if (restBgRef.current) {
-      restBgRef.current.style.opacity = (1 - pUnit).toFixed(3);
+      restBgRef.current.style.opacity = ((1 - pUnit) * (1 - entryBlend)).toFixed(3);
     }
     if (activeBgRef.current) {
       activeBgRef.current.style.opacity = pUnit.toFixed(3);
     }
     if (rimRef.current) {
       rimRef.current.style.opacity = pUnit.toFixed(3);
+    }
+
+    // 蓝色 [ + ] 按钮在液滴汇入瞬间的克制弹性承接反馈（同步作用于底层与副本层）
+    const entryTransform =
+      Math.abs(p.entryBump) > 0.0004 ? `scale(${(1 + p.entryBump).toFixed(4)})` : '';
+    if (entryRef.current) {
+      entryRef.current.style.transform = entryTransform;
+    }
+    if (entryCloneRef.current) {
+      entryCloneRef.current.style.transform = entryTransform;
     }
 
     // 5. 副本层反向位移像素级锁死 + 中心透镜微放大
@@ -223,9 +244,9 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
       }
     }
 
-    // 7. 第二层防重影镂空：用 evenodd 胶囊孔遮掉液滴正下方的底层图标文字，避免透明折射时出现双影
+    // 7. 第二层防重影镂空：仅在液滴完全不透明时挖孔；末段融进 [ + ] 时提前撤去避免透底与裁切光晕
     if (baseContentRef.current) {
-      if (vis > 0.01 && layout.dockW > 0 && layout.dockH > 0) {
+      if (dropletOpacity >= 0.99 && layout.dockW > 0 && layout.dockH > 0) {
         const effW = curW * velSx;
         const effH = curH * velSy;
         const cx0 = p.x - effW / 2;
@@ -294,27 +315,49 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
       p.vStretch += aS * dt;
       p.stretch += p.vStretch * dt;
 
-      // 显隐弹簧（在 entry 页时平滑隐退）
-      const aV = (p.targetVis - p.vis) * 460 - p.vVis * 34;
-      p.vVis += aV * dt;
-      p.vis += p.vVis * dt;
+      // 目标为 [ + ] 时的静止尺寸与底托融合权重（临界阻尼，无过冲）
+      const aB = (p.targetEntryBlend - p.entryBlend) * 620 - p.vEntryBlend * 50;
+      p.vEntryBlend += aB * dt;
+      p.entryBlend += p.vEntryBlend * dt;
+
+      // 液滴汇入蓝色 [ + ] 按钮瞬间触发一次极克制的弹性落位反馈（scale 1 -> 1.03 -> 1）
+      if (
+        p.entryMergePending &&
+        p.targetEntryBlend > 0.5 &&
+        p.targetExpand < 0.5 &&
+        p.expand <= 0.22 &&
+        layout.centers.entry != null &&
+        Math.abs(p.x - layout.centers.entry) < 10
+      ) {
+        p.entryMergePending = false;
+        p.vEntryBump = 1.35;
+      }
+
+      const aBump = -p.entryBump * 520 - p.vEntryBump * 28;
+      p.vEntryBump += aBump * dt;
+      p.entryBump += p.vEntryBump * dt;
 
       applyDom();
 
       const settledX = Math.abs(p.targetX - p.x) < 0.25 && Math.abs(p.vx) < 2;
       const settledE = Math.abs(p.targetExpand - p.expand) < 0.006 && Math.abs(p.vExpand) < 0.03;
       const settledS = Math.abs(targetStretch - p.stretch) < 0.002 && Math.abs(p.vStretch) < 0.02;
-      const settledV = Math.abs(p.targetVis - p.vis) < 0.008 && Math.abs(p.vVis) < 0.04;
+      const settledB =
+        Math.abs(p.targetEntryBlend - p.entryBlend) < 0.005 && Math.abs(p.vEntryBlend) < 0.03;
+      const settledBump = Math.abs(p.entryBump) < 0.0008 && Math.abs(p.vEntryBump) < 0.005;
 
-      if (settledX && settledE && settledS && settledV && !pt.active && !pt.pulseActive) {
+      if (settledX && settledE && settledS && settledB && settledBump && !pt.active && !pt.pulseActive) {
         p.x = p.targetX;
         p.vx = 0;
         p.expand = p.targetExpand;
         p.vExpand = 0;
         p.stretch = 0;
         p.vStretch = 0;
-        p.vis = p.targetVis;
-        p.vVis = 0;
+        p.entryBlend = p.targetEntryBlend;
+        p.vEntryBlend = 0;
+        p.entryBump = 0;
+        p.vEntryBump = 0;
+        p.entryMergePending = false;
         p.rafId = 0;
         applyDom();
         return;
@@ -372,11 +415,29 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
         const cx = r.left - navRect.left + r.width / 2;
         centers[key] = cx;
         widths.push(r.width);
-        if (cx < minX) minX = cx;
-        if (cx > maxX) maxX = cx;
       }
 
       if (widths.length === 0) return;
+
+      // 正式测算并纳入居中蓝色 [ + ] 按钮（宽高取 offsetWidth/offsetHeight，避免弹性缩放污染静止尺寸）
+      let entryW = 54;
+      let entryH = 40;
+      const entryEl = entryRef.current;
+      if (entryEl) {
+        const r = entryEl.getBoundingClientRect();
+        if (r.width > 0) {
+          centers.entry = r.left - navRect.left + r.width / 2;
+        }
+        entryW = entryEl.offsetWidth || r.width || 54;
+        entryH = entryEl.offsetHeight || r.height || 40;
+      }
+
+      for (const key of DOCK_KEYS) {
+        const cx = centers[key];
+        if (cx == null) continue;
+        if (cx < minX) minX = cx;
+        if (cx > maxX) maxX = cx;
+      }
 
       const prevDockW = layoutRef.current.dockW;
       const restW = widths.reduce((a, b) => a + b, 0) / widths.length;
@@ -392,6 +453,8 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
         maxX,
         restW,
         restH,
+        entryW,
+        entryH,
         activeW,
         activeH,
         ready: true,
@@ -421,16 +484,19 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
       const p = physicsRef.current;
       const widthChanged = Math.abs(prevDockW - dockW) > 0.5;
       if (!p.initialized || forceSnap) {
-        const target = REGULAR_SET.has(curPage)
-          ? (centers[curPage] ?? minX)
-          : (centers.dashboard ?? minX);
+        const target = centers[curPage] ?? centers.dashboard ?? minX;
+        const onEntry = curPage === 'entry';
         p.x = target;
         p.targetX = target;
         p.vx = 0;
-        p.vis = REGULAR_SET.has(curPage) ? 1 : 0;
-        p.targetVis = p.vis;
+        p.entryBlend = onEntry ? 1 : 0;
+        p.targetEntryBlend = p.entryBlend;
+        p.vEntryBlend = 0;
+        p.entryBump = 0;
+        p.vEntryBump = 0;
+        p.entryMergePending = false;
         p.initialized = true;
-      } else if (!pointerRef.current.active && REGULAR_SET.has(curPage) && centers[curPage] != null) {
+      } else if (!pointerRef.current.active && DOCK_KEY_SET.has(curPage) && centers[curPage] != null) {
         p.targetX = centers[curPage];
         if (widthChanged) {
           p.x = centers[curPage];
@@ -480,7 +546,7 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
     applyDom();
   }, [material, applyDom]);
 
-  // 外部路由变化（例如安卓物理返回键）同步液滴位置与脉冲
+  // 外部路由变化（例如安卓物理返回键、页内直达链接）同步液滴位置与脉冲
   useLayoutEffect(() => {
     const prevPage = prevPageRef.current;
     prevPageRef.current = page;
@@ -491,30 +557,18 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
     const p = physicsRef.current;
     if (!layout.ready) return;
 
-    if (REGULAR_SET.has(page)) {
+    if (DOCK_KEY_SET.has(page)) {
       const target = layout.centers[page];
       if (target == null) return;
-      if (REGULAR_SET.has(prevPage) && p.vis > 0.1) {
-        p.targetX = target;
-        p.targetVis = 1;
-        p.targetExpand = 1;
-        startLoop();
-        schedulePulseEnd(0);
-      } else {
-        p.x = target;
-        p.vx = 0;
-        p.targetX = target;
-        p.targetVis = 1;
-        p.targetExpand = 0;
-        startLoop();
-      }
-    } else {
-      clearPulse();
-      p.targetExpand = 0;
-      p.targetVis = 0;
+      const toEntry = page === 'entry';
+      p.targetX = target;
+      p.targetEntryBlend = toEntry ? 1 : 0;
+      p.targetExpand = 1;
+      p.entryMergePending = toEntry;
       startLoop();
+      schedulePulseEnd(0);
     }
-  }, [page, startLoop, schedulePulseEnd, clearPulse]);
+  }, [page, startLoop, schedulePulseEnd]);
 
   // 卸载清理
   useEffect(() => {
@@ -535,19 +589,7 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
     }, 80);
   }, []);
 
-  const isInsideEntry = useCallback((clientX, clientY, tolerance = 0) => {
-    const el = entryRef.current;
-    if (!el) return false;
-    const r = el.getBoundingClientRect();
-    return (
-      clientX >= r.left - tolerance &&
-      clientX <= r.right + tolerance &&
-      clientY >= r.top - tolerance &&
-      clientY <= r.bottom + tolerance
-    );
-  }, []);
-
-  // 统一 Pointer Events 手势分流（触摸 + 鼠标）
+  // 统一 Pointer Events 手势分流（触摸 + 鼠标，[ + ] 按钮完全纳入统一轨道）
   const onPointerDown = useCallback(
     (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -575,32 +617,17 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
       pt.startClientY = e.clientY;
       pt.pulseStartTs = performance.now();
 
-      // 1. 落在居中 [ + ] 主按钮上：先触发按压态，不立刻膨胀液滴
-      if (isInsideEntry(e.clientX, e.clientY, 0)) {
-        pt.startedOnEntry = true;
-        pt.startKey = 'entry';
-        setEntryPressed(true);
-        return;
-      }
-
-      pt.startedOnEntry = false;
-      const startKey = getNearestRegularKey(localX);
+      const startKey = getNearestKey(localX);
       pt.startKey = startKey;
 
       const startCenter = layout.centers[startKey] ?? clampTargetX(localX, layout.minX, layout.maxX);
-      if (p.vis < 0.1) {
-        p.x = startCenter;
-        p.vx = 0;
-      }
-
-      // 2. 原地按住当前 Tab -> 立刻膨胀为玻璃透镜，外壳联动微扩
-      // 3. 按下未选中 Tab -> 直接朝目标 Tab 发射并膨胀成液滴
       p.targetX = startCenter;
       p.targetExpand = 1;
-      p.targetVis = 1;
+      p.targetEntryBlend = startKey === 'entry' ? 1 : 0;
+      p.entryMergePending = false;
       startLoop();
     },
-    [measureAndSync, clearPulse, isInsideEntry, getNearestRegularKey, startLoop],
+    [measureAndSync, clearPulse, getNearestKey, startLoop],
   );
 
   const onPointerMove = useCallback(
@@ -610,43 +637,26 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
       const navEl = navRef.current;
       if (!navEl) return;
 
-      const navRect = navEl.getBoundingClientRect();
-      const localX = e.clientX - navRect.left;
-      const layout = layoutRef.current;
-      const p = physicsRef.current;
-
-      if (pt.startedOnEntry) {
-        const dist = Math.hypot(e.clientX - pt.startClientX, e.clientY - pt.startClientY);
-        if (dist >= 8) {
-          // 移动超过 8px，取消 + 按钮点击，平滑切入横向拖拽选页模式
-          pt.startedOnEntry = false;
-          pt.dragging = true;
-          setEntryPressed(false);
-          if (p.vis < 0.1) {
-            const clampedStart = clampTargetX(localX, layout.minX, layout.maxX);
-            p.x = clampedStart;
-            p.vx = 0;
-          }
-          p.targetX = clampTargetX(localX, layout.minX, layout.maxX);
-          p.targetExpand = 1;
-          p.targetVis = 1;
-          startLoop();
-        }
-        return;
-      }
-
       const dx = Math.abs(e.clientX - pt.startClientX);
       if (!pt.dragging && dx > 4) {
         pt.dragging = true;
       }
       if (!pt.dragging) return;
 
-      p.targetX = clampTargetX(localX, layout.minX, layout.maxX);
+      const navRect = navEl.getBoundingClientRect();
+      const localX = e.clientX - navRect.left;
+      const layout = layoutRef.current;
+      const p = physicsRef.current;
+
+      const clampedX = clampTargetX(localX, layout.minX, layout.maxX);
+      const hoverKey = getNearestKey(clampedX);
+      p.targetX = clampedX;
       p.targetExpand = 1;
-      p.targetVis = 1;
+      p.targetEntryBlend = hoverKey === 'entry' ? 1 : 0;
+      p.entryMergePending = false;
       startLoop();
     },
-    [startLoop],
+    [getNearestKey, startLoop],
   );
 
   const finishPointer = useCallback(
@@ -660,79 +670,71 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
         /* ignore */
       }
 
-      const wasEntry = pt.startedOnEntry;
       const wasDragging = pt.dragging;
       const startKey = pt.startKey;
-      const startX = pt.startClientX;
-      const startY = pt.startClientY;
       const pulseStartTs = pt.pulseStartTs;
 
       pt.active = false;
       pt.dragging = false;
-      pt.startedOnEntry = false;
       pt.pointerId = null;
 
       const p = physicsRef.current;
       const layout = layoutRef.current;
       const curPage = pageRef.current;
 
-      // 分支 A：在 [ + ] 按钮上起手且未转为拖拽
-      if (wasEntry) {
-        setEntryPressed(false);
-        const dist = Math.hypot(e.clientX - startX, e.clientY - startY);
-        if (!canceled && dist < 8 && isInsideEntry(e.clientX, e.clientY, 4)) {
-          markSkipClick();
-          navigate('entry');
-          p.targetExpand = 0;
-          p.targetVis = 0;
-          startLoop();
-        }
-        return;
-      }
-
-      // 分支 B：手势取消
+      // 分支 A：手势取消 -> 回弹至当前页面目标
       if (canceled) {
-        if (REGULAR_SET.has(curPage) && layout.centers[curPage] != null) {
+        const backToEntry = curPage === 'entry';
+        if (DOCK_KEY_SET.has(curPage) && layout.centers[curPage] != null) {
           p.targetX = layout.centers[curPage];
-          p.targetVis = 1;
-        } else {
-          p.targetVis = 0;
         }
         p.targetExpand = 0;
+        p.targetEntryBlend = backToEntry ? 1 : 0;
+        p.entryMergePending = backToEntry;
         startLoop();
         return;
       }
 
-      // 分支 C：横向拖拽松手 -> 自动吸附到距离当前液滴中心最近的常规 Tab
+      // 分支 B：横向拖拽松手 -> 自动吸附到距离当前液滴中心最近的轨道项（含蓝色 [ + ] 按钮）
       if (wasDragging) {
         markSkipClick();
-        const nearestKey = getNearestRegularKey(p.x);
+        const nearestKey = getNearestKey(p.x);
+        const toEntry = nearestKey === 'entry';
         if (layout.centers[nearestKey] != null) {
           p.targetX = layout.centers[nearestKey];
         }
         p.targetExpand = 0;
-        p.targetVis = 1;
+        p.targetEntryBlend = toEntry ? 1 : 0;
+        p.entryMergePending = toEntry;
         if (nearestKey !== curPage) {
+          prevPageRef.current = nearestKey;
           navigate(nearestKey);
         }
         startLoop();
         return;
       }
 
-      // 分支 D：短按常规 Tab
-      if (startKey && REGULAR_SET.has(startKey)) {
+      // 分支 C：短按任一轨道项（含蓝色 [ + ] 按钮）
+      if (startKey && DOCK_KEY_SET.has(startKey)) {
         markSkipClick();
+        const toEntry = startKey === 'entry';
         if (startKey === curPage) {
-          // 原地按住当前 Tab 后松手 -> 弹性回缩
-          p.targetExpand = 0;
-          p.targetVis = 1;
-          startLoop();
-        } else {
-          // 短按切换未选中 Tab -> 维持总时长 ~190ms 脉冲后回缩
+          // 原地按住当前项后松手 -> 弹性回缩（在 [ + ] 上顺滑融回按钮）
           if (layout.centers[startKey] != null) {
             p.targetX = layout.centers[startKey];
           }
-          p.targetVis = 1;
+          p.targetExpand = 0;
+          p.targetEntryBlend = toEntry ? 1 : 0;
+          p.entryMergePending = toEntry;
+          startLoop();
+        } else {
+          // 短按切换至目标项 -> 维持总时长 ~190ms 连续流动脉冲后回缩/融进
+          if (layout.centers[startKey] != null) {
+            p.targetX = layout.centers[startKey];
+          }
+          p.targetEntryBlend = toEntry ? 1 : 0;
+          p.entryMergePending = toEntry;
+          prevPageRef.current = startKey;
           navigate(startKey);
           const elapsed = performance.now() - pulseStartTs;
           schedulePulseEnd(elapsed);
@@ -740,35 +742,30 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
         }
       }
     },
-    [isInsideEntry, markSkipClick, navigate, getNearestRegularKey, schedulePulseEnd, startLoop],
+    [markSkipClick, navigate, getNearestKey, schedulePulseEnd, startLoop],
   );
 
   const onPointerUp = useCallback((e) => finishPointer(e, false), [finishPointer]);
   const onPointerCancel = useCallback((e) => finishPointer(e, true), [finishPointer]);
 
-  // 键盘 Enter / Space 激活（e.detail === 0）
+  // 键盘 Enter / Space 激活（e.detail === 0），[ + ] 与常规 Tab 走统一物理驱动
   const handleTabClick = useCallback(
     (key, e) => {
       if (pointerRef.current.ignoreNextClick) return;
       if (e && e.detail !== 0) return;
-      if (key === 'entry') {
-        navigate('entry');
-        return;
-      }
       if (key === pageRef.current) return;
       const layout = layoutRef.current;
       const p = physicsRef.current;
+      const toEntry = key === 'entry';
       if (layout.ready && layout.centers[key] != null) {
-        if (p.vis < 0.1) {
-          p.x = layout.centers[key];
-          p.vx = 0;
-        }
         p.targetX = layout.centers[key];
-        p.targetVis = 1;
+        p.targetEntryBlend = toEntry ? 1 : 0;
         p.targetExpand = 1;
+        p.entryMergePending = toEntry;
         startLoop();
         schedulePulseEnd(0);
       }
+      prevPageRef.current = key;
       navigate(key);
     },
     [navigate, startLoop, schedulePulseEnd],
@@ -798,6 +795,7 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
       feImageRef,
       feDispRef,
       entryRef,
+      entryCloneRef,
     },
     setTabRef,
     pointerHandlers: {
@@ -807,7 +805,6 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
       onPointerCancel,
     },
     handleTabClick,
-    entryPressed,
     dockSize,
     activeSize,
     dropletMapUrl,
