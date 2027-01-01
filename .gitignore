@@ -1,0 +1,18 @@
+node_modules
+dist
+dev-dist
+*.local
+.DS_Store
+
+# Android / Capacitor 编译产物与本地缓存（保留 android/ 核心源码、gradlew 与 gradle-wrapper.jar）
+android/app/build/
+android/build/
+android/.gradle/
+android/.idea/
+android/local.properties
+android/app/src/main/assets/public/
+!android/gradle/wrapper/gradle-wrapper.jar
+
+# 本地拉回的云端编译 APK 产物
+release-apk/
+*.apk

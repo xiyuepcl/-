@@ -1,0 +1,135 @@
+// 数据结构防崩：所有从 localStorage / 备份文件读入的数据都先经过这里清洗。
+import { ACCENT_KEYS } from '../theme/palette';
+import { cloneDefaultSettings, cloneDefaultSubjects, DEFAULT_CHART_PREFS, EXAM_TYPES } from './defaults';
+import { isValidDateStr, nowISO, todayStr } from '../lib/id';
+
+const TYPE_KEYS = new Set(EXAM_TYPES.map((t) => t.key));
+
+const toNum = (v) => {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'string' && v.trim() !== '') {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+};
+const nonNeg = (v) => {
+  const n = toNum(v);
+  return n != null && n >= 0 ? n : null;
+};
+const rankNum = (v) => {
+  const n = toNum(v);
+  return n != null && n >= 1 ? Math.round(n) : null;
+};
+const str = (v, max = 500) => (typeof v === 'string' ? v : v == null ? '' : String(v)).slice(0, max);
+const isoOr = (v, fb) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? v : fb);
+const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
+
+export function normalizeSubjects(list) {
+  if (!Array.isArray(list)) return cloneDefaultSubjects();
+  const seen = new Set();
+  const out = [];
+  for (const s of list) {
+    if (!isObj(s) || typeof s.id !== 'string' || !s.id || seen.has(s.id)) continue;
+    seen.add(s.id);
+    const fm = toNum(s.fullMark);
+    out.push({
+      id: s.id,
+      name: str(s.name, 20).trim() || '未命名',
+      fullMark: fm != null && fm > 0 ? fm : 100,
+      scaled: !!s.scaled,
+    });
+  }
+  return out;
+}
+
+export function normalizeEntry(e) {
+  if (!isObj(e)) return null;
+  const r = { raw: nonNeg(e.raw), scaled: nonNeg(e.scaled), classRank: rankNum(e.classRank), gradeRank: rankNum(e.gradeRank) };
+  return Object.values(r).some((v) => v != null) ? r : null;
+}
+
+export function normalizeExam(x, subjectIds) {
+  if (!isObj(x) || typeof x.id !== 'string' || !x.id) return null;
+  const scores = {};
+  if (isObj(x.scores)) {
+    for (const [sid, e] of Object.entries(x.scores)) {
+      if (subjectIds && !subjectIds.has(sid)) continue;
+      const ne = normalizeEntry(e);
+      if (ne) scores[sid] = ne;
+    }
+  }
+  const fullMarks = {};
+  if (isObj(x.fullMarks)) {
+    for (const [sid, v] of Object.entries(x.fullMarks)) {
+      if (subjectIds && !subjectIds.has(sid)) continue;
+      const n = toNum(v);
+      if (n != null && n > 0) fullMarks[sid] = n;
+    }
+  }
+  const now = nowISO();
+  return {
+    id: x.id,
+    name: str(x.name, 60).trim() || '未命名考试',
+    date: isValidDateStr(x.date) ? x.date : todayStr(),
+    type: TYPE_KEYS.has(x.type) ? x.type : 'major',
+    scores,
+    fullMarks,
+    totalRanks: { classRank: rankNum(x.totalRanks?.classRank), gradeRank: rankNum(x.totalRanks?.gradeRank) },
+    note: str(x.note, 2000),
+    isSample: !!x.isSample,
+    createdAt: isoOr(x.createdAt, isoOr(x.updatedAt, now)),
+    updatedAt: isoOr(x.updatedAt, now),
+  };
+}
+
+export function normalizeSettings(s) {
+  const d = cloneDefaultSettings();
+  if (!isObj(s)) return d;
+  const targets = {};
+  const src = isObj(s.targets) ? s.targets : d.targets;
+  for (const [k, v] of Object.entries(src)) {
+    const n = nonNeg(v);
+    if (n != null) targets[k] = n;
+  }
+  const chartPrefs = { ...DEFAULT_CHART_PREFS };
+  if (isObj(s.chartPrefs)) {
+    for (const k of Object.keys(chartPrefs)) if (typeof s.chartPrefs[k] === 'boolean') chartPrefs[k] = s.chartPrefs[k];
+  }
+  return {
+    themeMode: ['light', 'dark', 'system'].includes(s.themeMode) ? s.themeMode : d.themeMode,
+    accent: ACCENT_KEYS.includes(s.accent) ? s.accent : d.accent,
+    rankMissingMode: s.rankMissingMode === 'carry' ? 'carry' : 'skip',
+    targets,
+    chartPrefs,
+  };
+}
+
+function normalizeDeletions(d) {
+  const pick = (m) => {
+    const out = {};
+    if (isObj(m)) for (const [k, v] of Object.entries(m)) if (typeof v === 'string') out[k] = v;
+    return out;
+  };
+  return { exams: pick(d?.exams), subjects: pick(d?.subjects) };
+}
+
+export function normalizeState(raw) {
+  const subjects = normalizeSubjects(raw?.subjects);
+  const ids = new Set(subjects.map((s) => s.id));
+  const seen = new Set();
+  const exams = [];
+  for (const x of Array.isArray(raw?.exams) ? raw.exams : []) {
+    const e = normalizeExam(x, ids);
+    if (e && !seen.has(e.id)) {
+      seen.add(e.id);
+      exams.push(e);
+    }
+  }
+  return {
+    subjects,
+    exams,
+    settings: normalizeSettings(raw?.settings),
+    meta: { seeded: true, deletions: normalizeDeletions(raw?.meta?.deletions) },
+  };
+}

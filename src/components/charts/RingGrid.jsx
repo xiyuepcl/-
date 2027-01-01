@@ -1,0 +1,66 @@
+import { motion } from 'framer-motion';
+import { fmtNum, fmtPct } from '../../lib/format';
+import { isNum } from '../../lib/scoring';
+
+function Ring({ rate, size = 64, stroke = 6 }) {
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const p = isNum(rate) ? Math.min(1, Math.max(0, rate)) : 0;
+  return (
+    <div className="relative shrink-0" style={{ width: size, height: size }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--muted)" strokeWidth={stroke} />
+        <motion.circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke="var(--accent-primary)"
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={c}
+          initial={{ strokeDashoffset: c }}
+          animate={{ strokeDashoffset: c * (1 - p) }}
+          transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+        />
+      </svg>
+      <span className="num absolute inset-0 flex items-center justify-center text-[13px] font-semibold">
+        {fmtPct(rate, 0)}
+      </span>
+    </div>
+  );
+}
+
+/** 环形得分率：响应式卡片网格（手机 2 列 / 电脑 3 列），每科一张独立卡片 */
+export function RingGrid({ items }) {
+  return (
+    <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 md:gap-3">
+      {items.map((it, i) => (
+        <motion.div
+          key={it.subject.id}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.2, delay: i * 0.03 }}
+          className="flex items-center gap-3 rounded-2xl border border-line bg-surface p-3 md:p-4"
+        >
+          <Ring rate={it.rate} />
+          <div className="min-w-0">
+            <div className="flex items-center gap-1 truncate text-sm font-medium">
+              {it.subject.name}
+              {it.fallback && (
+                <span className="rounded bg-warning/12 px-1 text-[10px] leading-4 text-warning">
+                  {it.fallback === 'raw' ? '原始' : '赋分'}
+                </span>
+              )}
+            </div>
+            <div className="num mt-1 text-[13px] text-fg-2">
+              <span className="font-semibold text-fg">{fmtNum(it.value)}</span>
+              <span className="text-fg-3"> / {fmtNum(it.full)}</span>
+            </div>
+            <div className="num mt-0.5 text-[11px] text-fg-3">得分率 {fmtPct(it.rate)}</div>
+          </div>
+        </motion.div>
+      ))}
+    </div>
+  );
+}

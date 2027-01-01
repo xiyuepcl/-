@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#F7F8FA" />
+    <meta name="description" content="分迹 ScoreTrail · 个人考试成绩追踪与分析" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="分迹" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <title>分迹 ScoreTrail</title>
+    <script>
+      /* 首帧渲染前应用外观模式与印象色，避免亮暗切换闪烁 */
+      (function () {
+        try {
+          var raw = localStorage.getItem('scoretrail:data:v1');
+          var st = raw ? JSON.parse(raw).settings || {} : {};
+          var mode = st.themeMode || 'system';
+          var dark = mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var root = document.documentElement;
+          if (dark) root.classList.add('dark');
+          root.style.colorScheme = dark ? 'dark' : 'light';
+          var A = { cobalt: '#3B82F6', forest: '#10B981', aurora: '#06B6D4', lavender: '#8B5CF6', amber: '#F59E0B' };
+          var hex = A[st.accent] || A.cobalt;
+          var n = parseInt(hex.slice(1), 16);
+          root.style.setProperty('--accent-primary', hex);
+          root.style.setProperty('--accent-soft', 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + (dark ? 0.18 : 0.12) + ')');
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', dark ? '#0F1115' : '#F7F8FA');
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

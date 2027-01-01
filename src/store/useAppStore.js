@@ -1,0 +1,129 @@
+// 业务数据状态（科目 / 考试 / 设置），自动持久化到 localStorage。
+import { create } from 'zustand';
+import { cloneDefaultSettings, cloneDefaultSubjects, DEFAULT_SUBJECTS, emptyDeletions } from './defaults';
+import { loadState, saveState } from './storage';
+import { normalizeState } from './normalize';
+import { mergeBackupData } from '../lib/backup';
+import { nowISO, uid } from '../lib/id';
+
+const builtinOrder = (id) => {
+  const i = DEFAULT_SUBJECTS.findIndex((s) => s.id === id);
+  return i < 0 ? Infinity : i;
+};
+
+export const useAppStore = create((set, get) => ({
+  ...loadState(),
+
+  // ---------- 外观 / 设置 ----------
+  setThemeMode: (themeMode) => set((s) => ({ settings: { ...s.settings, themeMode } })),
+  setAccent: (accent) => set((s) => ({ settings: { ...s.settings, accent } })),
+  setRankMissingMode: (rankMissingMode) => set((s) => ({ settings: { ...s.settings, rankMissingMode } })),
+  setChartPref: (key, value) =>
+    set((s) => ({ settings: { ...s.settings, chartPrefs: { ...s.settings.chartPrefs, [key]: value } } })),
+  setTarget: (key, value) =>
+    set((s) => {
+      const targets = { ...s.settings.targets };
+      if (value == null) delete targets[key];
+      else targets[key] = value;
+      return { settings: { ...s.settings, targets } };
+    }),
+
+  // ---------- 科目 ----------
+  addSubject: ({ name, fullMark, scaled }) => {
+    const id = uid('subj_custom'); // 用户新增科目使用唯一 ID
+    set((s) => ({ subjects: [...s.subjects, { id, name, fullMark, scaled: !!scaled }] }));
+    return id;
+  },
+  restoreBuiltinSubject: (id) => {
+    const def = DEFAULT_SUBJECTS.find((s) => s.id === id);
+    if (!def || get().subjects.some((s) => s.id === id)) return;
+    set((s) => {
+      const list = [...s.subjects];
+      let at = list.findIndex((x) => builtinOrder(x.id) > builtinOrder(id));
+      if (at < 0) at = list.length;
+      list.splice(at, 0, { ...def });
+      const subjDel = { ...s.meta.deletions.subjects };
+      delete subjDel[id];
+      return { subjects: list, meta: { ...s.meta, deletions: { ...s.meta.deletions, subjects: subjDel } } };
+    });
+  },
+  updateSubject: (id, patch) => set((s) => ({ subjects: s.subjects.map((x) => (x.id === id ? { ...x, ...patch } : x)) })),
+  // 彻底删除：同时清除所有历史考试中该科的成绩与满分快照
+  deleteSubject: (id) =>
+    set((s) => {
+      const t = nowISO();
+      const exams = s.exams.map((e) => {
+        const hasScore = !!e.scores?.[id];
+        const hasFull = e.fullMarks && id in e.fullMarks;
+        if (!hasScore && !hasFull) return e;
+        const scores = { ...e.scores };
+        delete scores[id];
+        const fullMarks = { ...e.fullMarks };
+        delete fullMarks[id];
+        return { ...e, scores, fullMarks, updatedAt: hasScore ? t : e.updatedAt };
+      });
+      const targets = { ...s.settings.targets };
+      delete targets[id];
+      return {
+        subjects: s.subjects.filter((x) => x.id !== id),
+        exams,
+        settings: { ...s.settings, targets },
+        meta: { ...s.meta, deletions: { ...s.meta.deletions, subjects: { ...s.meta.deletions.subjects, [id]: t } } },
+      };
+    }),
+
+  // ---------- 考试 ----------
+  upsertExam: (exam) => {
+    const t = nowISO();
+    set((s) => {
+      const idx = s.exams.findIndex((e) => e.id === exam.id);
+      const next = { ...exam, updatedAt: t, createdAt: exam.createdAt || t };
+      return { exams: idx >= 0 ? s.exams.map((e, i) => (i === idx ? next : e)) : [...s.exams, next] };
+    });
+  },
+  deleteExam: (id) =>
+    set((s) => ({
+      exams: s.exams.filter((e) => e.id !== id),
+      // 删除墓碑：为第二阶段智能合并预留，防止已删记录被旧备份“复活”
+      meta: { ...s.meta, deletions: { ...s.meta.deletions, exams: { ...s.meta.deletions.exams, [id]: nowISO() } } },
+    })),
+
+  // ---------- 数据维护 ----------
+  clearSampleExams: () => {
+    const n = get().exams.filter((e) => e.isSample).length;
+    set((s) => ({ exams: s.exams.filter((e) => !e.isSample), meta: { ...s.meta, seeded: true } }));
+    return n;
+  },
+  clearAllData: () =>
+    set((s) => ({
+      exams: [],
+      subjects: cloneDefaultSubjects(),
+      settings: { ...cloneDefaultSettings(), themeMode: s.settings.themeMode, accent: s.settings.accent },
+      meta: { seeded: true, deletions: emptyDeletions() },
+    })),
+  mergeBackup: (incomingState) => {
+    const { state, stats } = mergeBackupData(get(), incomingState);
+    set(() => state);
+    return stats;
+  },
+  replaceAll: (data) => set(() => normalizeState(data)),
+}));
+
+// ---------- 自动持久化（防抖 + 页面隐藏时立即落盘） ----------
+const pick = (s) => ({ subjects: s.subjects, exams: s.exams, settings: s.settings, meta: s.meta });
+let timer = 0;
+useAppStore.subscribe((s, prev) => {
+  if (s.subjects === prev.subjects && s.exams === prev.exams && s.settings === prev.settings && s.meta === prev.meta) return;
+  clearTimeout(timer);
+  timer = setTimeout(() => saveState(pick(useAppStore.getState())), 150);
+});
+if (typeof window !== 'undefined') {
+  const flush = () => {
+    clearTimeout(timer);
+    saveState(pick(useAppStore.getState()));
+  };
+  window.addEventListener('pagehide', flush);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flush());
+}
+// 首次启动写入一次，使示例数据落盘
+saveState(pick(useAppStore.getState()));
