@@ -1,7 +1,7 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useRef } from 'react';
 import { useAppStore } from '../store/useAppStore';
 import { useMediaQuery } from '../hooks/useMediaQuery';
-import { buildTheme, resolveChartColors } from './palette';
+import { buildTheme, getContrastText, resolveChartColors } from './palette';
 import { getMotionScale } from './motion';
 
 const defaultBaseTheme = buildTheme('light', 'cobalt');
@@ -61,6 +61,12 @@ export function ThemeProvider({ children }) {
     root.style.setProperty('--motion-scale', String(value.motionScale));
 
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', value.bg);
+    try {
+      const isLightSurface = getContrastText(value.surface) === '#111827';
+      window.AndroidSystemBars?.setAppearance?.(isLightSurface);
+    } catch {
+      /* 非安卓 WebView 环境忽略 */
+    }
     first.current = false;
     const id = requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('theme-switching')));
     return () => cancelAnimationFrame(id);

@@ -38,7 +38,7 @@ export function OverviewCards({ exams, subjects }) {
 
   if (!d) {
     return (
-      <Card className="p-5 text-sm text-fg-3">还没有任何考试记录，去「录入」页添加第一场考试吧。</Card>
+      <Card className="px-3.5 py-3 text-xs text-fg-2 md:p-5 md:text-sm">还没有任何考试记录，去「录入」页添加第一场考试吧。</Card>
     );
   }
   const { latest, comp } = d;

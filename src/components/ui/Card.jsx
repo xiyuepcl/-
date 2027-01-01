@@ -8,10 +8,10 @@ export function Card({ className = '', children, ...rest }) {
 
 export function PageHeader({ title, subtitle, actions }) {
   return (
-    <div className="flex items-end justify-between gap-3">
+    <div className="hidden items-end justify-between gap-3 md:flex">
       <div className="min-w-0">
         <h1 className="text-xl font-semibold tracking-tight md:text-2xl">{title}</h1>
-        {subtitle && <p className="mt-0.5 hidden text-[13px] text-fg-3 sm:block">{subtitle}</p>}
+        {subtitle && <p className="mt-0.5 text-[13px] text-fg-3">{subtitle}</p>}
       </div>
       {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
     </div>
@@ -39,7 +39,7 @@ export function SectionTitle({ icon: Icon, title, desc, right }) {
 
 export function EmptyState({ icon: Icon, title, desc, action }) {
   return (
-    <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
+    <div className="flex flex-col items-center justify-center px-5 py-8 text-center md:px-6 md:py-14">
       {Icon && (
         <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-muted text-fg-3">
           <Icon size={22} />

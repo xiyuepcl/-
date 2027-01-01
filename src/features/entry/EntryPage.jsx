@@ -844,6 +844,16 @@ export default function EntryPage() {
 
         {/* 提交栏 */}
         <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+          {isEditing && (
+            <Button
+              variant="danger-soft"
+              className="mr-auto md:hidden"
+              onClick={() => setConfirmDeleteOpen(true)}
+            >
+              <Trash2 size={14} />
+              删除
+            </Button>
+          )}
           <Button variant="ghost" onClick={() => navigate(isEditing ? 'records' : 'dashboard')}>
             取消
           </Button>

@@ -1,8 +1,9 @@
 import { motion } from 'framer-motion';
-import { LayoutDashboard, PanelLeftClose, PanelLeftOpen, PenLine, Settings, Table2 } from 'lucide-react';
+import { LayoutDashboard, PanelLeftClose, PanelLeftOpen, PenLine, Plus, Settings, Table2 } from 'lucide-react';
 import { useUiStore } from '../../store/uiStore';
 import { useMotionScale } from '../../theme/ThemeProvider';
 import { scaledMs, springTransition } from '../../theme/motion';
+import { Button } from '../ui/Button';
 
 export const NAV_ITEMS = [
   { key: 'dashboard', label: '分析', full: '成绩分析', icon: LayoutDashboard },
@@ -26,11 +27,16 @@ function Logo({ compact }) {
 
 export function AppShell({ children }) {
   const page = useUiStore((s) => s.page);
+  const editingExamId = useUiStore((s) => s.editingExamId);
   const navigate = useUiStore((s) => s.navigate);
   const collapsed = useUiStore((s) => s.sidebarCollapsed);
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
   const motionScale = useMotionScale();
   const shellDuration = `${scaledMs(200, motionScale)}ms`;
+  const mobileTitle =
+    page === 'entry' && editingExamId
+      ? '编辑成绩'
+      : (NAV_ITEMS.find((it) => it.key === page)?.full ?? '');
 
   return (
     <div className="min-h-dvh bg-bg text-fg">
@@ -84,23 +90,44 @@ export function AppShell({ children }) {
         </button>
       </aside>
 
-      {/* 手机竖屏：轻量毛玻璃顶部状态栏（避让刘海屏与系统状态栏） */}
+      {/* 手机竖屏：单行紧凑顶栏（合并品牌与当前页标题及主操作按钮，去掉下方重复大标题） */}
       <header
         className="sticky top-0 z-30 border-b border-line/70 bg-surface/85 backdrop-blur-md md:hidden"
-        style={{ paddingTop: 'env(safe-area-inset-top)' }}
+        style={{ paddingTop: 'max(0px, calc(env(safe-area-inset-top) - 6px))' }}
       >
-        <div className="flex h-10 items-center justify-between px-4">
-          <div className="flex items-center gap-2">
+        <div className="flex h-11 items-center justify-between gap-2 px-3.5">
+          <div className="flex min-w-0 items-center gap-2">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-accent text-on-accent">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
                 <polyline points="4,16 9,11 13,14 20,7" />
               </svg>
             </span>
-            <span className="text-sm font-semibold tracking-tight">分迹</span>
+            <span className="shrink-0 text-sm font-semibold tracking-tight">分迹</span>
+            <span className="text-fg-3">·</span>
+            <span className="truncate text-[13px] font-medium text-fg-2">{mobileTitle}</span>
           </div>
-          <span className="text-xs font-medium text-fg-3">
-            {NAV_ITEMS.find((it) => it.key === page)?.full ?? ''}
-          </span>
+          {(page === 'dashboard' || page === 'records') && (
+            <Button
+              variant="primary"
+              size="sm"
+              className="h-7 shrink-0 rounded-lg px-2.5 text-xs"
+              onClick={() => navigate('entry')}
+            >
+              <Plus size={13} />
+              录入成绩
+            </Button>
+          )}
+          {page === 'entry' && editingExamId && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 shrink-0 rounded-lg px-2.5 text-xs"
+              onClick={() => navigate('entry')}
+            >
+              <Plus size={13} />
+              新建
+            </Button>
+          )}
         </div>
       </header>
 
