@@ -115,72 +115,76 @@ input[type='date']::-webkit-calendar-picker-indicator {
   cursor: pointer;
 }
 
-/* ==================== 悬浮胶囊 Dock 与三档材质系统 ==================== */
-.dock-fade-mask {
-  background: linear-gradient(to top, var(--dock-mask-start) 0%, var(--dock-mask-mid) 48%, transparent 100%);
+/* ==================== 酷安「液态玻璃（Liquid Glass）」三层叠放悬浮 Dock 栏 ==================== */
+/* 最外层容器严格保持 overflow: visible，防止液滴突破上下边界膨胀时被裁切平头 */
+.dock-nav {
+  overflow: visible;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
+/* 第一层：独立 Dock 玻璃外壳背景层（圆角裁切 + 毛玻璃 + 细描边 + 联动呼吸微扩） */
+.dock-shell-bg,
 .dock-capsule {
   border-radius: 9999px;
+  overflow: hidden;
   will-change: transform;
-  isolation: isolate;
+  transform-origin: center center;
 }
 
-/* 1. 液态玻璃（默认）：非 Chromium 自动以高饱和毛玻璃兜底，Chromium 启用 SVG 位移折射 */
+/* 1. 液态玻璃（默认）：酷安轻模糊高通透外壳 + 液滴 SVG 弧面折射 */
+.dock-shell-bg[data-dock-material='liquid'],
 .dock-capsule[data-dock-material='liquid'] {
-  background: rgba(255, 255, 255, 0.62);
-  border: 1px solid rgba(255, 255, 255, 0.85);
-  -webkit-backdrop-filter: blur(20px) saturate(165%);
-  backdrop-filter: blur(20px) saturate(165%);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0.44) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  -webkit-backdrop-filter: blur(6px) saturate(160%);
+  backdrop-filter: blur(6px) saturate(160%);
   box-shadow:
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.96),
-    inset 0 -1.5px 2px rgba(15, 23, 42, 0.08),
-    0 12px 32px -6px rgba(15, 23, 42, 0.16),
-    0 2px 8px rgba(15, 23, 42, 0.06);
+    0 6px 22px rgba(0, 0, 0, 0.07),
+    0 1px 3px rgba(0, 0, 0, 0.04),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.95),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.04);
 }
-.dock-capsule[data-dock-material='liquid'][data-svg-glass='true'] {
-  background: rgba(255, 255, 255, 0.42);
-  -webkit-backdrop-filter: url(#dock-liquid-glass);
-  backdrop-filter: url(#dock-liquid-glass);
-}
+.dark .dock-shell-bg[data-dock-material='liquid'],
 .dark .dock-capsule[data-dock-material='liquid'] {
-  background: rgba(24, 27, 33, 0.68);
+  background: linear-gradient(180deg, rgba(32, 32, 38, 0.56) 0%, rgba(22, 22, 28, 0.46) 100%);
   border: 1px solid rgba(255, 255, 255, 0.16);
+  -webkit-backdrop-filter: blur(6px) saturate(160%);
+  backdrop-filter: blur(6px) saturate(160%);
   box-shadow:
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.22),
-    inset 0 -1.5px 2px rgba(0, 0, 0, 0.42),
-    0 14px 36px -6px rgba(0, 0, 0, 0.56),
-    0 2px 10px rgba(0, 0, 0, 0.28);
-}
-.dark .dock-capsule[data-dock-material='liquid'][data-svg-glass='true'] {
-  background: rgba(24, 27, 33, 0.46);
-  -webkit-backdrop-filter: url(#dock-liquid-glass);
-  backdrop-filter: url(#dock-liquid-glass);
+    0 8px 26px rgba(0, 0, 0, 0.42),
+    inset 0 1px 1px rgba(255, 255, 255, 0.2);
 }
 
-/* 2. 背景模糊：纯 CSS 20px 高饱和实时毛玻璃 */
+/* 2. 背景模糊：18px 磨砂毛玻璃，保留液滴膨胀变色与弹簧滑块 */
+.dock-shell-bg[data-dock-material='blur'],
 .dock-capsule[data-dock-material='blur'] {
-  background: rgba(255, 255, 255, 0.68);
-  border: 1px solid rgba(255, 255, 255, 0.78);
-  -webkit-backdrop-filter: blur(20px) saturate(165%);
-  backdrop-filter: blur(20px) saturate(165%);
+  background: rgba(255, 255, 255, 0.64);
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  backdrop-filter: blur(18px) saturate(165%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    0 10px 28px -6px rgba(15, 23, 42, 0.14),
-    0 2px 6px rgba(15, 23, 42, 0.05);
+    0 10px 28px -6px rgba(15, 23, 42, 0.13),
+    0 2px 6px rgba(15, 23, 42, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
+.dark .dock-shell-bg[data-dock-material='blur'],
 .dark .dock-capsule[data-dock-material='blur'] {
-  background: rgba(24, 27, 33, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: rgba(24, 27, 33, 0.66);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  backdrop-filter: blur(18px) saturate(165%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 12px 32px -6px rgba(0, 0, 0, 0.5),
-    0 2px 8px rgba(0, 0, 0, 0.24);
+    0 12px 32px -6px rgba(0, 0, 0, 0.48),
+    0 2px 8px rgba(0, 0, 0, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
-/* 3. 半透明：彻底关闭 backdrop-filter，轻快省电 */
+/* 3. 半透明极速版：彻底关闭 backdrop-filter 与 SVG 滤镜，轻透底色省电 */
+.dock-shell-bg[data-dock-material='translucent'],
 .dock-capsule[data-dock-material='translucent'] {
-  background: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.82);
   border: 1px solid rgba(15, 23, 42, 0.08);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -188,37 +192,105 @@ input[type='date']::-webkit-calendar-picker-indicator {
     0 10px 26px -6px rgba(15, 23, 42, 0.12),
     0 2px 6px rgba(15, 23, 42, 0.04);
 }
+.dark .dock-shell-bg[data-dock-material='translucent'],
 .dark .dock-capsule[data-dock-material='translucent'] {
-  background: rgba(24, 27, 33, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(24, 27, 33, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow:
     0 12px 30px -6px rgba(0, 0, 0, 0.48),
     0 2px 8px rgba(0, 0, 0, 0.24);
 }
 
-/* 选中态弹簧滑块（与项目动画速度倍率联动） */
-.dock-slider-pill {
-  background: rgba(15, 23, 42, 0.065);
-  will-change: transform, width, opacity;
-  transition:
-    transform calc(380ms * var(--motion-scale, 1)) cubic-bezier(0.34, 1.4, 0.64, 1),
-    width calc(380ms * var(--motion-scale, 1)) cubic-bezier(0.34, 1.4, 0.64, 1),
-    opacity calc(180ms * var(--motion-scale, 1)) ease;
-}
-.dark .dock-slider-pill {
-  background: rgba(255, 255, 255, 0.11);
-}
-.dock-slider-pill[data-ready='false'] {
-  transition: none;
+/* 第三层：液态玻璃液滴透镜层 */
+.dock-droplet {
+  will-change: transform, width, height, opacity;
+  transform-origin: center center;
 }
 
-/* 实色主操作按钮弹性按压反馈 */
-.dock-entry-btn {
-  transition:
-    transform calc(160ms * var(--motion-scale, 1)) cubic-bezier(0.34, 1.4, 0.64, 1),
-    box-shadow calc(180ms * var(--motion-scale, 1)) ease,
-    filter calc(160ms * var(--motion-scale, 1)) ease;
+/* 静止态低调半透明底托（低透明度灰膜，无外环高光、无折射扭曲） */
+.dock-droplet-rest-bg {
+  background: rgba(0, 0, 0, 0.07);
 }
-.dock-entry-btn:active {
-  transform: scale(0.92);
+.dark .dock-droplet-rest-bg {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* 激活态高度通透水晶玻璃内衬 */
+.dock-droplet-active-bg {
+  background: radial-gradient(
+    118% 92% at 50% 0%,
+    rgba(255, 255, 255, 0.26) 0%,
+    rgba(255, 255, 255, 0.06) 46%,
+    rgba(255, 255, 255, 0.14) 100%
+  );
+}
+.dark .dock-droplet-active-bg {
+  background: radial-gradient(
+    118% 92% at 50% 0%,
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(255, 255, 255, 0.04) 48%,
+    rgba(255, 255, 255, 0.1) 100%
+  );
+}
+.dock-droplet[data-dock-material='translucent'] .dock-droplet-active-bg {
+  background: rgba(15, 23, 42, 0.06);
+}
+.dark .dock-droplet[data-dock-material='translucent'] .dock-droplet-active-bg {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* 激活态 3D 玻璃亮环、顶/底高光内阴影与极微冷暖色散光晕 */
+.dock-droplet-rim {
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow:
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.94),
+    inset 0 -1.5px 2.5px rgba(15, 23, 42, 0.1),
+    0 8px 22px -6px rgba(15, 23, 42, 0.18),
+    0 2px 6px rgba(15, 23, 42, 0.07);
+}
+.dock-droplet[data-dock-material='liquid'] .dock-droplet-rim {
+  box-shadow:
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.96),
+    inset 0 -1.5px 2.5px rgba(15, 23, 42, 0.1),
+    inset 2.5px 0 3px -1px rgba(56, 189, 248, 0.22),
+    inset -2.5px 0 3px -1px rgba(251, 146, 60, 0.2),
+    0 9px 24px -6px rgba(15, 23, 42, 0.2),
+    0 2px 6px rgba(15, 23, 42, 0.07);
+}
+.dark .dock-droplet-rim {
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow:
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.4),
+    inset 0 -1.5px 2.5px rgba(0, 0, 0, 0.45),
+    0 10px 26px -6px rgba(0, 0, 0, 0.56),
+    0 2px 8px rgba(0, 0, 0, 0.28);
+}
+.dark .dock-droplet[data-dock-material='liquid'] .dock-droplet-rim {
+  box-shadow:
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.44),
+    inset 0 -1.5px 2.5px rgba(0, 0, 0, 0.48),
+    inset 2.5px 0 3.5px -1px rgba(56, 189, 248, 0.26),
+    inset -2.5px 0 3.5px -1px rgba(251, 146, 60, 0.22),
+    0 10px 28px -6px rgba(0, 0, 0, 0.6),
+    0 2px 8px rgba(0, 0, 0, 0.3);
+}
+.dock-droplet[data-dock-material='translucent'] .dock-droplet-rim {
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow: 0 6px 16px -6px rgba(15, 23, 42, 0.14);
+}
+.dark .dock-droplet[data-dock-material='translucent'] .dock-droplet-rim {
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.42);
+}
+
+/* 居中实色主操作按钮弹性按压反馈（收紧外发光阴影，利落贴边） */
+.dock-entry-btn {
+  box-shadow:
+    0 3px 10px -3px color-mix(in srgb, var(--accent-primary) 58%, transparent),
+    0 1px 3px rgba(15, 23, 42, 0.12);
+  transition:
+    transform calc(150ms * var(--motion-scale, 1)) cubic-bezier(0.34, 1.4, 0.64, 1),
+    box-shadow calc(180ms * var(--motion-scale, 1)) ease;
 }

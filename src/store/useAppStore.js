@@ -6,6 +6,7 @@ import {
   DEFAULT_CHART_COLORS,
   DEFAULT_SUBJECTS,
   DOCK_MATERIAL_KEYS,
+  MOBILE_FILTER_MODE_KEYS,
   emptyDeletions,
 } from './defaults';
 import { loadState, saveState } from './storage';
@@ -67,6 +68,10 @@ export const useAppStore = create((set, get) => ({
   setDockMaterial: (dockMaterial) => {
     if (!DOCK_MATERIAL_KEYS.includes(dockMaterial)) return;
     set((s) => ({ settings: { ...s.settings, dockMaterial } }));
+  },
+  setMobileFilterDefault: (mobileFilterDefault) => {
+    if (!MOBILE_FILTER_MODE_KEYS.includes(mobileFilterDefault)) return;
+    set((s) => ({ settings: { ...s.settings, mobileFilterDefault } }));
   },
   setRankMissingMode: (rankMissingMode) => set((s) => ({ settings: { ...s.settings, rankMissingMode } })),
   setChartPref: (key, value) =>
@@ -169,6 +174,7 @@ export const useAppStore = create((set, get) => ({
         customPalette: s.settings.customPalette,
         animationSpeed: s.settings.animationSpeed,
         dockMaterial: s.settings.dockMaterial,
+        mobileFilterDefault: s.settings.mobileFilterDefault,
         chartColors: s.settings.chartColors,
       },
       meta: { seeded: true, deletions: emptyDeletions() },

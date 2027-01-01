@@ -109,9 +109,14 @@ export default function DashboardPage() {
   const isDesktop = useIsDesktop();
   const chartRef = useRef(null);
 
+  const mobileFilterDefault = settings.mobileFilterDefault || 'collapsed';
   const [clickedExamId, setClickedExamId] = useState(null);
   const [dismissedSnapNoteId, setDismissedSnapNoteId] = useState(null);
-  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(() => mobileFilterDefault === 'expanded');
+
+  useEffect(() => {
+    setMobileFiltersOpen(mobileFilterDefault === 'expanded');
+  }, [mobileFilterDefault]);
 
   const objectMissing = dash.object !== 'total' && !subjects.some((s) => s.id === dash.object);
   const effectiveObject = objectMissing ? 'total' : dash.object;

@@ -8,6 +8,7 @@ import {
   DEFAULT_CHART_PREFS,
   DOCK_MATERIAL_KEYS,
   EXAM_TYPES,
+  MOBILE_FILTER_MODE_KEYS,
 } from './defaults';
 import { isValidDateStr, nowISO, todayStr } from '../lib/id';
 
@@ -130,6 +131,7 @@ export function normalizeSettings(s) {
     customPalette,
     animationSpeed: ANIMATION_SPEED_KEYS.includes(s.animationSpeed) ? s.animationSpeed : d.animationSpeed,
     dockMaterial: DOCK_MATERIAL_KEYS.includes(s.dockMaterial) ? s.dockMaterial : d.dockMaterial,
+    mobileFilterDefault: MOBILE_FILTER_MODE_KEYS.includes(s.mobileFilterDefault) ? s.mobileFilterDefault : d.mobileFilterDefault,
     rankMissingMode: s.rankMissingMode === 'carry' ? 'carry' : 'skip',
     targets,
     chartPrefs,

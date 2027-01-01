@@ -4,7 +4,7 @@ import { useUiStore } from '../../store/uiStore';
 import { useMotionScale } from '../../theme/ThemeProvider';
 import { scaledMs, springTransition } from '../../theme/motion';
 import { Button } from '../ui/Button';
-import { FloatingDock } from './FloatingDock';
+import { LiquidDock } from './LiquidDock';
 
 export const NAV_ITEMS = [
   { key: 'dashboard', label: '分析', full: '成绩分析', icon: LayoutDashboard },
@@ -132,7 +132,7 @@ export function AppShell({ children }) {
       </main>
 
       {/* 手机竖屏：酷安风格悬浮胶囊 Dock 栏 */}
-      <FloatingDock />
+      <LiquidDock />
     </div>
   );
 }

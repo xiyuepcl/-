@@ -52,8 +52,9 @@ export default function App() {
   const lastBackRef = useRef(0);
 
   useEffect(() => {
+    if (page === 'settings' && useUiStore.getState().settingsSection) return;
     window.scrollTo({ top: 0 });
-  }, [pageKey]);
+  }, [page, pageKey]);
 
   // 安卓物理返回键 / 侧滑手势拦截：先关弹窗，再回上一级/首页，首页 2 秒内连按两次才退出
   useEffect(() => {

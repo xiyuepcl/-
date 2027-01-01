@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { AlertTriangle, ChevronDown, KeyRound, Loader2, Sparkles, Wand2 } from 'lucide-react';
+import { AlertTriangle, ChevronDown, KeyRound, Loader2, Settings2, Sparkles, Wand2 } from 'lucide-react';
 import { useAiConfigStore } from '../../store/aiConfigStore';
 import { useUiStore } from '../../store/uiStore';
 import { normalizeApiKey, parseExamTextWithAi } from '../../lib/aiClient';
@@ -121,7 +121,7 @@ export function AiFillSlot({ subjects, onApplyDraft, lastFilledCount = 0 }) {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => navigate('settings')}
+                    onClick={() => navigate('settings', { section: 'ai-config' })}
                     className="border-warning/40 bg-surface text-fg hover:bg-muted"
                   >
                     去设置页配置
@@ -130,9 +130,19 @@ export function AiFillSlot({ subjects, onApplyDraft, lastFilledCount = 0 }) {
               )}
 
               <div>
-                <label htmlFor="ai-raw-text" className="mb-1.5 block text-xs text-fg-2">
-                  粘贴成绩条、表格或口述文字（仅回填表单，不会自动保存）
-                </label>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label htmlFor="ai-raw-text" className="min-w-0 text-xs text-fg-2">
+                    粘贴成绩条、表格或口述文字（仅回填表单，不会自动保存）
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => navigate('settings', { section: 'ai-config' })}
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-medium text-accent transition hover:bg-accent-soft"
+                  >
+                    <Settings2 size={12} />
+                    <span>配置 AI</span>
+                  </button>
+                </div>
                 <textarea
                   id="ai-raw-text"
                   name="aiRawText"

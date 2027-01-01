@@ -11,6 +11,7 @@ import {
   EyeOff,
   FileJson,
   FileSpreadsheet,
+  Filter,
   Gauge,
   GitMerge,
   Layers,
@@ -32,8 +33,7 @@ import {
 import { useAppStore } from '../../store/useAppStore';
 import { DEFAULT_AI_CONFIG, useAiConfigStore } from '../../store/aiConfigStore';
 import { useUiStore } from '../../store/uiStore';
-import { DEFAULT_SUBJECTS, DOCK_MATERIALS } from '../../store/defaults';
-import { isSvgBackdropSupported } from '../../lib/liquidGlass';
+import { DEFAULT_SUBJECTS, DOCK_MATERIALS, MOBILE_FILTER_MODES } from '../../store/defaults';
 import { ACCENTS, BASE, normalizeHex } from '../../theme/palette';
 import { ANIMATION_SPEEDS, scaledMs, tweenTransition } from '../../theme/motion';
 import { useMotionScale, useTheme } from '../../theme/ThemeProvider';
@@ -320,6 +320,7 @@ export default function SettingsPage() {
   const resetCustomPalette = useAppStore((s) => s.resetCustomPalette);
   const setAnimationSpeed = useAppStore((s) => s.setAnimationSpeed);
   const setDockMaterial = useAppStore((s) => s.setDockMaterial);
+  const setMobileFilterDefault = useAppStore((s) => s.setMobileFilterDefault);
   const setRankMissingMode = useAppStore((s) => s.setRankMissingMode);
   const setTarget = useAppStore((s) => s.setTarget);
   const addSubject = useAppStore((s) => s.addSubject);
@@ -338,8 +339,44 @@ export default function SettingsPage() {
   const resetEndpointDefaults = useAiConfigStore((s) => s.resetEndpointDefaults);
 
   const toast = useUiStore((s) => s.toast);
+  const settingsSection = useUiStore((s) => s.settingsSection);
+  const clearSettingsSection = useUiStore((s) => s.clearSettingsSection);
   const theme = useTheme();
   const motionScale = useMotionScale();
+
+  // 跨页锚点定位（如从录入页「配置 AI」跳转并高亮此卡片）
+  const aiConfigCardRef = useRef(null);
+  const [aiConfigHighlight, setAiConfigHighlight] = useState(false);
+
+  useEffect(() => {
+    if (settingsSection !== 'ai-config') return undefined;
+
+    let scrollTimer = 0;
+    let raf1 = 0;
+    let raf2 = 0;
+
+    raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        scrollTimer = setTimeout(() => {
+          aiConfigCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          setAiConfigHighlight(true);
+          clearSettingsSection();
+        }, 80);
+      });
+    });
+
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+      clearTimeout(scrollTimer);
+    };
+  }, [settingsSection, clearSettingsSection]);
+
+  useEffect(() => {
+    if (!aiConfigHighlight) return undefined;
+    const t = setTimeout(() => setAiConfigHighlight(false), 1800);
+    return () => clearTimeout(t);
+  }, [aiConfigHighlight]);
 
   // 进阶自定义配色展开状态
   const activeMode = theme.mode; // 'light' | 'dark'
@@ -350,7 +387,8 @@ export default function SettingsPage() {
   const currentSpeedObj = ANIMATION_SPEEDS.find((s) => s.key === settings.animationSpeed) ?? ANIMATION_SPEEDS[1];
   const currentDockMaterial = settings.dockMaterial || 'liquid';
   const currentDockObj = DOCK_MATERIALS.find((m) => m.key === currentDockMaterial) ?? DOCK_MATERIALS[0];
-  const svgGlassSupported = useMemo(() => isSvgBackdropSupported(), []);
+  const currentMobileFilterDefault = settings.mobileFilterDefault || 'collapsed';
+  const currentMobileFilterObj = MOBILE_FILTER_MODES.find((m) => m.key === currentMobileFilterDefault) ?? MOBILE_FILTER_MODES[0];
 
   // AI 配置交互状态
   const [showApiKey, setShowApiKey] = useState(false);
@@ -640,10 +678,7 @@ export default function SettingsPage() {
               options={DOCK_MATERIALS.map((m) => ({ value: m.key, label: m.label }))}
               className="w-full sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none"
             />
-            <p className="mt-1.5 text-[11px] text-fg-3">
-              {currentDockObj.desc}
-              {currentDockMaterial === 'liquid' && !svgGlassSupported && '（当前浏览器已自动降级为标准毛玻璃）'}
-            </p>
+            <p className="mt-1.5 text-[11px] text-fg-3">{currentDockObj.desc}</p>
             {/* 桌面端材质对比预览条（直观展示三档差异） */}
             <div className="relative mt-3 hidden h-16 overflow-hidden rounded-2xl border border-line bg-muted/40 md:flex md:items-center md:justify-center">
               <div
@@ -655,17 +690,34 @@ export default function SettingsPage() {
               />
               <div
                 data-dock-material={currentDockMaterial}
-                data-svg-glass="false"
-                className="dock-capsule relative flex h-11 w-64 items-center justify-around px-3 text-[11px] font-medium text-fg-2"
+                className="dock-shell-bg relative flex h-[46px] w-fit items-center gap-1 px-1.5 py-1 text-[10.5px] font-medium text-fg-2"
               >
-                <span className="rounded-full bg-black/6 px-3 py-1 text-accent dark:bg-white/12">分析</span>
-                <span>总表</span>
-                <span className="flex h-7 w-10 items-center justify-center rounded-full bg-accent text-on-accent shadow-sm">
-                  <Plus size={14} strokeWidth={2.5} />
+                <span className="flex h-full w-13 items-center justify-center rounded-full bg-black/7 text-accent dark:bg-white/12">分析</span>
+                <span className="flex h-full w-13 items-center justify-center rounded-full">总表</span>
+                <span className="dock-entry-btn mx-0.5 flex h-8 w-11 items-center justify-center rounded-full bg-accent text-on-accent">
+                  <Plus size={15} strokeWidth={2.5} />
                 </span>
-                <span>设置</span>
+                <span className="flex h-full w-13 items-center justify-center rounded-full">设置</span>
               </div>
             </div>
+          </div>
+
+          {/* 首页筛选栏默认状态 */}
+          <div className="border-t border-line pt-4">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-medium text-fg-2">
+                <Filter size={14} className="text-accent" />
+                首页筛选栏默认状态
+              </span>
+              <span className="text-[11px] text-fg-3">仅手机 / 窄屏成绩分析页</span>
+            </div>
+            <Segmented
+              value={currentMobileFilterDefault}
+              onChange={setMobileFilterDefault}
+              options={MOBILE_FILTER_MODES.map((m) => ({ value: m.key, label: m.label }))}
+              className="w-full sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none"
+            />
+            <p className="mt-1.5 text-[11px] text-fg-3">{currentMobileFilterObj.desc}</p>
           </div>
         </div>
       </Card>
@@ -829,7 +881,14 @@ export default function SettingsPage() {
       </Card>
 
       {/* 5. AI 智能填表配置 */}
-      <Card className="p-4 md:p-5">
+      <div ref={aiConfigCardRef} id="settings-ai-config" className="scroll-mt-16">
+        <Card
+          className={`p-4 transition-all duration-500 md:p-5 ${
+            aiConfigHighlight
+              ? 'border-accent ring-2 ring-accent/50 shadow-[0_0_0_4px_var(--accent-soft)]'
+              : ''
+          }`}
+        >
         <SectionTitle
           icon={Bot}
           title="AI 智能填表配置"
@@ -961,7 +1020,8 @@ export default function SettingsPage() {
             </div>
           )}
         </div>
-      </Card>
+        </Card>
+      </div>
 
       {/* 6. 数据导出、恢复与清理 */}
       <Card className="p-4 md:p-5">

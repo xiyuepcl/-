@@ -27,11 +27,14 @@ let toastSeq = 0;
 export const useUiStore = create((set, get) => ({
   page: 'dashboard',
   editingExamId: null,
+  settingsSection: null,
   sidebarCollapsed: readCollapsed(),
   dash: { ...DEFAULT_DASH },
   toasts: [],
 
-  navigate: (page, opts = {}) => set({ page, editingExamId: opts.editingExamId ?? null }),
+  navigate: (page, opts = {}) =>
+    set({ page, editingExamId: opts.editingExamId ?? null, settingsSection: opts.section ?? null }),
+  clearSettingsSection: () => set({ settingsSection: null }),
   toggleSidebar: () => {
     const v = !get().sidebarCollapsed;
     try {

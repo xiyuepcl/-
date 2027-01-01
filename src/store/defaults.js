@@ -45,11 +45,17 @@ export const DEFAULT_CUSTOM_PALETTE = Object.freeze({
 });
 
 export const DOCK_MATERIALS = Object.freeze([
-  { key: 'liquid', label: '液态玻璃', desc: '动态弧面折射 + 玻璃高光（非 Chromium 自动降级模糊）' },
-  { key: 'blur', label: '背景模糊', desc: '20px 高饱和实时毛玻璃' },
-  { key: 'translucent', label: '半透明', desc: '关闭实时模糊，滚动更轻快省电' },
+  { key: 'liquid', label: '液态玻璃', desc: '轻模糊高通透外壳 + 液滴弧面折射透镜 + 玻璃亮环与微色散' },
+  { key: 'blur', label: '背景模糊', desc: '18px 磨砂毛玻璃 + 液滴膨胀变色，关闭位移折射' },
+  { key: 'translucent', label: '半透明', desc: '关闭实时模糊与 SVG 滤镜，轻透底色更省电' },
 ]);
 export const DOCK_MATERIAL_KEYS = DOCK_MATERIALS.map((m) => m.key);
+
+export const MOBILE_FILTER_MODES = Object.freeze([
+  { key: 'collapsed', label: '默认收起', desc: '收合为单行摘要栏，首屏同屏展示切换栏、图表与统计' },
+  { key: 'expanded', label: '默认展开', desc: '进入分析页直接展开全部筛选控件，方便高频切换维度' },
+]);
+export const MOBILE_FILTER_MODE_KEYS = MOBILE_FILTER_MODES.map((m) => m.key);
 
 export const cloneDefaultSubjects = () => DEFAULT_SUBJECTS.map((s) => ({ ...s }));
 export const cloneDefaultSettings = () => ({
@@ -62,6 +68,7 @@ export const cloneDefaultSettings = () => ({
   },
   animationSpeed: 'balanced', // 'elegant' | 'balanced' | 'enhanced'
   dockMaterial: 'liquid', // 'liquid' | 'blur' | 'translucent'
+  mobileFilterDefault: 'collapsed', // 'collapsed' | 'expanded'
   rankMissingMode: 'skip', // 'skip' | 'carry'
   targets: {},
   chartPrefs: { ...DEFAULT_CHART_PREFS },
