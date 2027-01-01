@@ -13,6 +13,7 @@ import {
   FileSpreadsheet,
   Gauge,
   GitMerge,
+  Layers,
   Loader2,
   Monitor,
   Moon,
@@ -31,7 +32,8 @@ import {
 import { useAppStore } from '../../store/useAppStore';
 import { DEFAULT_AI_CONFIG, useAiConfigStore } from '../../store/aiConfigStore';
 import { useUiStore } from '../../store/uiStore';
-import { DEFAULT_SUBJECTS } from '../../store/defaults';
+import { DEFAULT_SUBJECTS, DOCK_MATERIALS } from '../../store/defaults';
+import { isSvgBackdropSupported } from '../../lib/liquidGlass';
 import { ACCENTS, BASE, normalizeHex } from '../../theme/palette';
 import { ANIMATION_SPEEDS, scaledMs, tweenTransition } from '../../theme/motion';
 import { useMotionScale, useTheme } from '../../theme/ThemeProvider';
@@ -317,6 +319,7 @@ export default function SettingsPage() {
   const setCustomPaletteColor = useAppStore((s) => s.setCustomPaletteColor);
   const resetCustomPalette = useAppStore((s) => s.resetCustomPalette);
   const setAnimationSpeed = useAppStore((s) => s.setAnimationSpeed);
+  const setDockMaterial = useAppStore((s) => s.setDockMaterial);
   const setRankMissingMode = useAppStore((s) => s.setRankMissingMode);
   const setTarget = useAppStore((s) => s.setTarget);
   const addSubject = useAppStore((s) => s.addSubject);
@@ -345,6 +348,9 @@ export default function SettingsPage() {
   const [advancedOpen, setAdvancedOpen] = useState(hasModeCustomPalette);
 
   const currentSpeedObj = ANIMATION_SPEEDS.find((s) => s.key === settings.animationSpeed) ?? ANIMATION_SPEEDS[1];
+  const currentDockMaterial = settings.dockMaterial || 'liquid';
+  const currentDockObj = DOCK_MATERIALS.find((m) => m.key === currentDockMaterial) ?? DOCK_MATERIALS[0];
+  const svgGlassSupported = useMemo(() => isSvgBackdropSupported(), []);
 
   // AI 配置交互状态
   const [showApiKey, setShowApiKey] = useState(false);
@@ -617,6 +623,49 @@ export default function SettingsPage() {
             <p className="num mt-1.5 text-[11px] text-fg-3">
               参考手机系统动画缩放倍率：当前 {currentSpeedObj.scale}x（页面过渡 {scaledMs(200, currentSpeedObj.scale)}ms / 图表动画 {scaledMs(600, currentSpeedObj.scale)}ms）
             </p>
+          </div>
+
+          {/* 移动端底栏材质三档 */}
+          <div className="border-t border-line pt-4">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-medium text-fg-2">
+                <Layers size={14} className="text-accent" />
+                底栏材质
+              </span>
+              <span className="text-[11px] text-fg-3">仅手机 / 窄屏悬浮 Dock</span>
+            </div>
+            <Segmented
+              value={currentDockMaterial}
+              onChange={setDockMaterial}
+              options={DOCK_MATERIALS.map((m) => ({ value: m.key, label: m.label }))}
+              className="w-full sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none"
+            />
+            <p className="mt-1.5 text-[11px] text-fg-3">
+              {currentDockObj.desc}
+              {currentDockMaterial === 'liquid' && !svgGlassSupported && '（当前浏览器已自动降级为标准毛玻璃）'}
+            </p>
+            {/* 桌面端材质对比预览条（直观展示三档差异） */}
+            <div className="relative mt-3 hidden h-16 overflow-hidden rounded-2xl border border-line bg-muted/40 md:flex md:items-center md:justify-center">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 opacity-65"
+                style={{
+                  background: `radial-gradient(circle at 22% 50%, ${theme.accent}44, transparent 42%), radial-gradient(circle at 75% 50%, #F9731638, transparent 40%), repeating-linear-gradient(90deg, ${theme.border} 0 1px, transparent 1px 18px)`,
+                }}
+              />
+              <div
+                data-dock-material={currentDockMaterial}
+                data-svg-glass="false"
+                className="dock-capsule relative flex h-11 w-64 items-center justify-around px-3 text-[11px] font-medium text-fg-2"
+              >
+                <span className="rounded-full bg-black/6 px-3 py-1 text-accent dark:bg-white/12">分析</span>
+                <span>总表</span>
+                <span className="flex h-7 w-10 items-center justify-center rounded-full bg-accent text-on-accent shadow-sm">
+                  <Plus size={14} strokeWidth={2.5} />
+                </span>
+                <span>设置</span>
+              </div>
+            </div>
           </div>
         </div>
       </Card>

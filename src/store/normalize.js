@@ -6,6 +6,7 @@ import {
   cloneDefaultSubjects,
   DEFAULT_CHART_COLORS,
   DEFAULT_CHART_PREFS,
+  DOCK_MATERIAL_KEYS,
   EXAM_TYPES,
 } from './defaults';
 import { isValidDateStr, nowISO, todayStr } from '../lib/id';
@@ -128,6 +129,7 @@ export function normalizeSettings(s) {
     customAccent: normalizeHex(s.customAccent) || d.customAccent,
     customPalette,
     animationSpeed: ANIMATION_SPEED_KEYS.includes(s.animationSpeed) ? s.animationSpeed : d.animationSpeed,
+    dockMaterial: DOCK_MATERIAL_KEYS.includes(s.dockMaterial) ? s.dockMaterial : d.dockMaterial,
     rankMissingMode: s.rankMissingMode === 'carry' ? 'carry' : 'skip',
     targets,
     chartPrefs,

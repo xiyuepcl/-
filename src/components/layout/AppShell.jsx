@@ -4,6 +4,7 @@ import { useUiStore } from '../../store/uiStore';
 import { useMotionScale } from '../../theme/ThemeProvider';
 import { scaledMs, springTransition } from '../../theme/motion';
 import { Button } from '../ui/Button';
+import { FloatingDock } from './FloatingDock';
 
 export const NAV_ITEMS = [
   { key: 'dashboard', label: '分析', full: '成绩分析', icon: LayoutDashboard },
@@ -90,7 +91,7 @@ export function AppShell({ children }) {
         </button>
       </aside>
 
-      {/* 手机竖屏：单行紧凑顶栏（合并品牌与当前页标题及主操作按钮，去掉下方重复大标题） */}
+      {/* 手机竖屏：纯净单行紧凑顶栏（主「录入」操作已移至底部悬浮胶囊实色按钮） */}
       <header
         className="sticky top-0 z-30 border-b border-line/70 bg-surface/85 backdrop-blur-md md:hidden"
         style={{ paddingTop: 'max(0px, calc(env(safe-area-inset-top) - 6px))' }}
@@ -106,17 +107,6 @@ export function AppShell({ children }) {
             <span className="text-fg-3">·</span>
             <span className="truncate text-[13px] font-medium text-fg-2">{mobileTitle}</span>
           </div>
-          {(page === 'dashboard' || page === 'records') && (
-            <Button
-              variant="primary"
-              size="sm"
-              className="h-7 shrink-0 rounded-lg px-2.5 text-xs"
-              onClick={() => navigate('entry')}
-            >
-              <Plus size={13} />
-              录入成绩
-            </Button>
-          )}
           {page === 'entry' && editingExamId && (
             <Button
               variant="outline"
@@ -135,43 +125,14 @@ export function AppShell({ children }) {
         className={`transition-[padding] md:pb-10 ${collapsed ? 'md:pl-[72px]' : 'md:pl-60'}`}
         style={{
           transitionDuration: shellDuration,
-          paddingBottom: 'calc(4.75rem + env(safe-area-inset-bottom))',
+          paddingBottom: 'calc(104px + env(safe-area-inset-bottom, 0px))',
         }}
       >
         <div className="mx-auto w-full max-w-6xl px-3.5 pt-2.5 md:px-8 md:pt-8">{children}</div>
       </main>
 
-      {/* 手机竖屏：底部导航（毛玻璃 + 避让底部手势小白条） */}
-      <nav
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/80 backdrop-blur-md md:hidden"
-        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
-      >
-        <div className="mx-auto grid max-w-md grid-cols-4">
-          {NAV_ITEMS.map((it) => {
-            const active = page === it.key;
-            return (
-              <button
-                key={it.key}
-                type="button"
-                onClick={() => navigate(it.key)}
-                className={`relative flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
-                  active ? 'text-accent' : 'text-fg-3'
-                }`}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="bottom-active"
-                    className="absolute top-0 h-0.5 w-8 rounded-full bg-accent"
-                    transition={springTransition(motionScale, 0.3, 0.15)}
-                  />
-                )}
-                <it.icon size={19} strokeWidth={active ? 2.3 : 2} />
-                {it.label}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      {/* 手机竖屏：酷安风格悬浮胶囊 Dock 栏 */}
+      <FloatingDock />
     </div>
   );
 }

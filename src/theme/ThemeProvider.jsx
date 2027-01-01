@@ -1,7 +1,7 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useRef } from 'react';
 import { useAppStore } from '../store/useAppStore';
 import { useMediaQuery } from '../hooks/useMediaQuery';
-import { buildTheme, getContrastText, resolveChartColors } from './palette';
+import { buildTheme, getContrastText, hexToRgba, resolveChartColors } from './palette';
 import { getMotionScale } from './motion';
 
 const defaultBaseTheme = buildTheme('light', 'cobalt');
@@ -59,6 +59,8 @@ export function ThemeProvider({ children }) {
     root.style.setProperty('--accent-soft', value.accentSoft);
     root.style.setProperty('--accent-contrast', value.accentContrast);
     root.style.setProperty('--motion-scale', String(value.motionScale));
+    root.style.setProperty('--dock-mask-start', hexToRgba(value.bg, 0.94));
+    root.style.setProperty('--dock-mask-mid', hexToRgba(value.bg, 0.52));
 
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', value.bg);
     try {

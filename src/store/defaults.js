@@ -44,6 +44,13 @@ export const DEFAULT_CUSTOM_PALETTE = Object.freeze({
   dark: Object.freeze({ bg: '', surface: '', text: '' }),
 });
 
+export const DOCK_MATERIALS = Object.freeze([
+  { key: 'liquid', label: '液态玻璃', desc: '动态弧面折射 + 玻璃高光（非 Chromium 自动降级模糊）' },
+  { key: 'blur', label: '背景模糊', desc: '20px 高饱和实时毛玻璃' },
+  { key: 'translucent', label: '半透明', desc: '关闭实时模糊，滚动更轻快省电' },
+]);
+export const DOCK_MATERIAL_KEYS = DOCK_MATERIALS.map((m) => m.key);
+
 export const cloneDefaultSubjects = () => DEFAULT_SUBJECTS.map((s) => ({ ...s }));
 export const cloneDefaultSettings = () => ({
   themeMode: 'system', // 'light' | 'dark' | 'system'
@@ -54,6 +61,7 @@ export const cloneDefaultSettings = () => ({
     dark: { bg: '', surface: '', text: '' },
   },
   animationSpeed: 'balanced', // 'elegant' | 'balanced' | 'enhanced'
+  dockMaterial: 'liquid', // 'liquid' | 'blur' | 'translucent'
   rankMissingMode: 'skip', // 'skip' | 'carry'
   targets: {},
   chartPrefs: { ...DEFAULT_CHART_PREFS },

@@ -5,6 +5,7 @@ import {
   cloneDefaultSubjects,
   DEFAULT_CHART_COLORS,
   DEFAULT_SUBJECTS,
+  DOCK_MATERIAL_KEYS,
   emptyDeletions,
 } from './defaults';
 import { loadState, saveState } from './storage';
@@ -62,6 +63,10 @@ export const useAppStore = create((set, get) => ({
   setAnimationSpeed: (animationSpeed) => {
     if (!ANIMATION_SPEED_KEYS.includes(animationSpeed)) return;
     set((s) => ({ settings: { ...s.settings, animationSpeed } }));
+  },
+  setDockMaterial: (dockMaterial) => {
+    if (!DOCK_MATERIAL_KEYS.includes(dockMaterial)) return;
+    set((s) => ({ settings: { ...s.settings, dockMaterial } }));
   },
   setRankMissingMode: (rankMissingMode) => set((s) => ({ settings: { ...s.settings, rankMissingMode } })),
   setChartPref: (key, value) =>
@@ -163,6 +168,7 @@ export const useAppStore = create((set, get) => ({
         customAccent: s.settings.customAccent,
         customPalette: s.settings.customPalette,
         animationSpeed: s.settings.animationSpeed,
+        dockMaterial: s.settings.dockMaterial,
         chartColors: s.settings.chartColors,
       },
       meta: { seeded: true, deletions: emptyDeletions() },
