@@ -1,8 +1,8 @@
 // 斯涅尔定律弯月面位移贴图生成器：为酷安级真·液态玻璃液滴生成高精度凸面弧面法线折射贴图。
 
 const DEFAULT_IOR = 1.5;
-const PROFILE_EXPONENT = 3.2;
-const PROFILE_EDGE_SCALE = 0.95;
+const PROFILE_EXPONENT = 2.45;
+const PROFILE_EDGE_SCALE = 0.9;
 const MAX_CHANNEL_AMP = 124; // 避开 8-bit 0/255 硬截断与双线性采样边缘锯齿
 
 function clamp(v, min, max) {
@@ -72,19 +72,20 @@ export function supportsSvgBackdropFilter() {
 }
 
 /**
- * 使用离屏 <canvas> 生成斯涅尔定律弯月面位移贴图 PNG DataURL。
- * - 默认 bezel = 17px（对应 98×76 液滴半高半径 38px 的 ~45%，保留中心 ~55% 清晰阅读区）
+ * 使用离屏 <canvas> 生成 2x 超采样斯涅尔定律弯月面位移贴图 PNG DataURL。
+ * - 默认 bezel = 15px、oversample = 2（消除斜弧边阶梯锯齿，细腻度翻倍）
  * - 胶囊边界外侧像素保持边缘饱和法线，防止 feImage 双线性插值产生外缘锯齿或透出中性灰
  */
-export function buildDropletDisplacementMap(width, height, bezel = 17) {
+export function buildDropletDisplacementMap(width, height, bezel = 15, oversample = 2) {
   if (typeof document === 'undefined') return '';
-  const w = Math.max(32, Math.round(width));
-  const h = Math.max(32, Math.round(height));
+  const scale = Math.max(1, Math.min(2, Math.round(oversample) || 1));
+  const w = Math.max(32, Math.round(width)) * scale;
+  const h = Math.max(32, Math.round(height)) * scale;
   const r = h / 2;
   const x0 = r;
   const x1 = Math.max(r, w - r);
   const cy = h / 2;
-  const safeBezel = Math.max(1, Math.min(bezel, r * 0.65));
+  const safeBezel = Math.max(1, Math.min(bezel * scale, r * 0.65));
 
   const canvas = document.createElement('canvas');
   canvas.width = w;

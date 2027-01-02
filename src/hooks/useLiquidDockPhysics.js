@@ -13,12 +13,16 @@ const DOCK_KEY_SET = new Set(DOCK_KEYS);
 const EDGE_RUBBERBAND_DIVISOR = 32;
 const EDGE_MAX_OFFSET = 5.5;
 const DROPLET_BEZEL = 15;
-const MAX_BG_REFRACT_SCALE = 24;
-const BG_DISP_R_RATIO = 0.85;
+const SHELL_BEZEL = 13;
+const CORE_INSET_PX = 13.5;
+const RING_HOLE_INSET_PX = 13.8;
+const MAX_BG_REFRACT_SCALE = 22;
+const MAX_FG_REFRACT_SCALE = 12;
+const BG_DISP_R_RATIO = 0.91;
 const BG_DISP_G_RATIO = 1.0;
-const BG_DISP_B_RATIO = 1.15;
-const JELLY_MIN = -0.09;
-const JELLY_MAX = 0.15;
+const BG_DISP_B_RATIO = 1.09;
+const JELLY_MIN = -0.14;
+const JELLY_MAX = 0.26;
 
 function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
@@ -62,9 +66,13 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
   const restBgRef = useRef(null);
   const backdropGlassRef = useRef(null);
   const activeBgRef = useRef(null);
+  const refractWrapRef = useRef(null);
   const refractRef = useRef(null);
   const magnifyRef = useRef(null);
   const cloneRef = useRef(null);
+  const coreRef = useRef(null);
+  const coreMagnifyRef = useRef(null);
+  const coreCloneRef = useRef(null);
   const rimRef = useRef(null);
 
   const bgFilterRef = useRef(null);
@@ -72,10 +80,14 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
   const bgDispRRef = useRef(null);
   const bgDispGRef = useRef(null);
   const bgDispBRef = useRef(null);
+  const fgFilterRef = useRef(null);
+  const fgFeImageRef = useRef(null);
+  const fgDispRef = useRef(null);
 
   const tabRefs = useRef({});
   const entryRef = useRef(null);
   const entryCloneRef = useRef(null);
+  const entryCoreCloneRef = useRef(null);
 
   const pageRef = useRef(page);
   pageRef.current = page;
@@ -92,20 +104,27 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
   const [dockSize, setDockSize] = useState({ w: 0, h: 0 });
   const [activeSize, setActiveSize] = useState({ w: 102, h: 70 });
   const [dropletMapUrl, setDropletMapUrl] = useState('');
+  const [shellMapUrl, setShellMapUrl] = useState('');
   const [swipePreviewPage, setSwipePreviewPage] = useState(null);
 
   const mapUrlRef = useRef('');
+  const shellMapUrlRef = useRef('');
   const activeSizeRef = useRef({ w: 102, h: 70 });
   const mapDimsRef = useRef({ w: 0, h: 0 });
+  const shellMapDimsRef = useRef({ w: 0, h: 0 });
 
   // DOM 写入缓存：避免稳态拖拽每帧重复写入相同的 SVG scale/filter 属性
   const domCacheRef = useRef({
     bgScaleR: '',
     bgScaleG: '',
     bgScaleB: '',
+    fgScale: '',
     filterW: 0,
     filterH: 0,
     backdropMode: '',
+    fgFilterMode: '',
+    shellBackdropMode: '',
+    coreActive: false,
     dropletOpacityStr: '',
   });
 
@@ -213,7 +232,27 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
     return bestKey;
   }, []);
 
-  const updateSvgFilters = useCallback((mode, bgScale, curW = 0, curH = 0) => {
+  const syncShellBackdrop = useCallback(() => {
+    const shellEl = shellRef.current;
+    if (!shellEl) return;
+    const cache = domCacheRef.current;
+    const wantSvgShell =
+      materialRef.current === 'ios-liquid' &&
+      Boolean(shellMapUrlRef.current) &&
+      canSvgBackdropRef.current;
+    const nextMode = wantSvgShell ? 'svg' : 'css';
+    if (cache.shellBackdropMode === nextMode) return;
+    cache.shellBackdropMode = nextMode;
+    if (wantSvgShell) {
+      shellEl.style.webkitBackdropFilter = 'none';
+      shellEl.style.backdropFilter = 'url(#dock-shell-refract)';
+    } else {
+      shellEl.style.webkitBackdropFilter = '';
+      shellEl.style.backdropFilter = '';
+    }
+  }, []);
+
+  const updateSvgFilters = useCallback((mode, bgScale, fgScale = 0, curW = 0, curH = 0) => {
     const cache = domCacheRef.current;
 
     if (mode === 'liquid-svg') {
@@ -233,11 +272,20 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
           bgFeImageRef.current.setAttribute('width', wStr);
           bgFeImageRef.current.setAttribute('height', hStr);
         }
+        if (fgFilterRef.current) {
+          fgFilterRef.current.setAttribute('width', wStr);
+          fgFilterRef.current.setAttribute('height', hStr);
+        }
+        if (fgFeImageRef.current) {
+          fgFeImageRef.current.setAttribute('width', wStr);
+          fgFeImageRef.current.setAttribute('height', hStr);
+        }
       }
 
       const sR = (bgScale * BG_DISP_R_RATIO).toFixed(1);
       const sG = (bgScale * BG_DISP_G_RATIO).toFixed(1);
       const sB = (bgScale * BG_DISP_B_RATIO).toFixed(1);
+      const sF = fgScale.toFixed(1);
 
       if (bgDispRRef.current && cache.bgScaleR !== sR) {
         cache.bgScaleR = sR;
@@ -251,10 +299,18 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
         cache.bgScaleB = sB;
         bgDispBRef.current.setAttribute('scale', sB);
       }
+      if (fgDispRef.current && cache.fgScale !== sF) {
+        cache.fgScale = sF;
+        fgDispRef.current.setAttribute('scale', sF);
+      }
       if (backdropGlassRef.current && cache.backdropMode !== 'svg') {
         cache.backdropMode = 'svg';
         backdropGlassRef.current.style.webkitBackdropFilter = 'none';
         backdropGlassRef.current.style.backdropFilter = 'url(#dock-backdrop-refract)';
+      }
+      if (refractRef.current && cache.fgFilterMode !== 'svg') {
+        cache.fgFilterMode = 'svg';
+        refractRef.current.style.filter = 'url(#dock-fg-refract)';
       }
       return;
     }
@@ -270,6 +326,14 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
     if (cache.bgScaleB !== '0') {
       cache.bgScaleB = '0';
       bgDispBRef.current?.setAttribute('scale', '0');
+    }
+    if (cache.fgScale !== '0') {
+      cache.fgScale = '0';
+      fgDispRef.current?.setAttribute('scale', '0');
+    }
+    if (refractRef.current && cache.fgFilterMode !== 'none') {
+      cache.fgFilterMode = 'none';
+      refractRef.current.style.filter = 'none';
     }
 
     if (backdropGlassRef.current) {
@@ -332,13 +396,20 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
       }
       if (entryRef.current) entryRef.current.style.transform = '';
       if (entryCloneRef.current) entryCloneRef.current.style.transform = '';
+      if (entryCoreCloneRef.current) entryCoreCloneRef.current.style.transform = '';
       if (cloneRef.current) {
         cloneRef.current.style.transform = `translate3d(${(-curLeft).toFixed(2)}px, ${(-curTop).toFixed(2)}px, 0)`;
       }
       if (magnifyRef.current) {
         magnifyRef.current.style.transform = `scale(${(1 + glow * 0.03).toFixed(4)})`;
       }
+      if (cache.coreActive) {
+        cache.coreActive = false;
+        if (refractWrapRef.current) refractWrapRef.current.style.clipPath = 'none';
+        if (coreRef.current) coreRef.current.style.display = 'none';
+      }
 
+      syncShellBackdrop();
       updateSvgFilters('none', 0);
 
       if (baseContentRef.current) {
@@ -367,7 +438,7 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
 
     // 第一层：外壳联动呼吸微扩
     if (shellRef.current) {
-      const shellScale = 1 + pUnit * 0.02;
+      const shellScale = 1 + pUnit * 0.024;
       shellRef.current.style.transform =
         pUnit > 0.0005 ? `scale(${shellScale.toFixed(4)})` : '';
     }
@@ -411,36 +482,75 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
       rimRef.current.style.opacity = pUnit.toFixed(3);
     }
 
-    // 居中 [ + ] 汇入弹性承接反馈（同步作用底层与高亮副本）
+    // 居中 [ + ] 汇入弹性承接反馈（同步作用底层、折射外圈与原生核心副本）
     const entryTransform =
       Math.abs(p.entryBump) > 0.0004 ? `scale(${(1 + p.entryBump).toFixed(4)})` : '';
     if (entryRef.current) entryRef.current.style.transform = entryTransform;
     if (entryCloneRef.current) entryCloneRef.current.style.transform = entryTransform;
+    if (entryCoreCloneRef.current) entryCoreCloneRef.current.style.transform = entryTransform;
 
     // 副本层反向平移像素锁死（直接对齐烘焙后的 curLeft / curTop，亚像素级零漂移）
-    if (cloneRef.current) {
-      cloneRef.current.style.transform = `translate3d(${(-curLeft).toFixed(2)}px, ${(-curTop).toFixed(2)}px, 0)`;
-    }
-    if (magnifyRef.current) {
-      const magScale = 1 + pUnit * 0.04;
-      magnifyRef.current.style.transform =
-        pUnit > 0.0005 ? `scale(${magScale.toFixed(4)})` : '';
-    }
+    const revTranslate = `translate3d(${(-curLeft).toFixed(2)}px, ${(-curTop).toFixed(2)}px, 0)`;
+    const magScale = pUnit > 0.0005 ? `scale(${(1 + pUnit * 0.04).toFixed(4)})` : '';
+    if (cloneRef.current) cloneRef.current.style.transform = revTranslate;
+    if (magnifyRef.current) magnifyRef.current.style.transform = magScale;
 
-    // 光学折射滤镜分流：背景与外壳边线保持完整 RGB 色散折射，前景图标/文字原生锐利渲染
-    if (pUnit > 0.01) {
-      const mat = materialRef.current;
-      if (mat === 'liquid' && mapUrlRef.current && canSvgBackdropRef.current) {
-        updateSvgFilters('liquid-svg', pUnit * MAX_BG_REFRACT_SCALE, curW, curH);
-      } else if (mat === 'liquid') {
-        updateSvgFilters('liquid-fallback', 0);
-      } else if (mat === 'blur') {
-        updateSvgFilters('blur-glass', 0);
+    syncShellBackdrop();
+
+    // 双区前景光学折射分流：中心原生锐利无滤镜 + 外圈 ~14px 强弯月面真折射（liquid 与 ios-liquid 共用）
+    const mat = materialRef.current;
+    const isLiquidOptics = mat === 'liquid' || mat === 'ios-liquid';
+    const useDualZone =
+      isLiquidOptics && pUnit > 0.01 && Boolean(mapUrlRef.current) && canSvgBackdropRef.current;
+
+    if (useDualZone) {
+      updateSvgFilters(
+        'liquid-svg',
+        pUnit * MAX_BG_REFRACT_SCALE,
+        pUnit * MAX_FG_REFRACT_SCALE,
+        curW,
+        curH,
+      );
+      if (refractWrapRef.current) {
+        const hi = RING_HOLE_INSET_PX;
+        const hw = Math.max(0, curW - hi * 2);
+        const hh = Math.max(0, curH - hi * 2);
+        if (hw > 1 && hh > 1) {
+          const hr = Math.min(hw, hh) / 2;
+          const hLeft = hi + hr;
+          const hRight = hi + hw - hr;
+          const hBot = hi + hh;
+          refractWrapRef.current.style.clipPath = `path(evenodd, "M -4 -4 H ${(curW + 4).toFixed(2)} V ${(curH + 4).toFixed(2)} H -4 Z M ${hLeft.toFixed(2)} ${hi.toFixed(2)} H ${hRight.toFixed(2)} A ${hr.toFixed(2)} ${hr.toFixed(2)} 0 0 1 ${hRight.toFixed(2)} ${hBot.toFixed(2)} H ${hLeft.toFixed(2)} A ${hr.toFixed(2)} ${hr.toFixed(2)} 0 0 1 ${hLeft.toFixed(2)} ${hi.toFixed(2)} Z")`;
+        } else {
+          refractWrapRef.current.style.clipPath = 'none';
+        }
+      }
+      if (coreRef.current) {
+        if (!cache.coreActive) {
+          cache.coreActive = true;
+          coreRef.current.style.display = '';
+          coreRef.current.style.clipPath = `inset(${CORE_INSET_PX}px round 9999px)`;
+        }
+      }
+      if (coreCloneRef.current) coreCloneRef.current.style.transform = revTranslate;
+      if (coreMagnifyRef.current) coreMagnifyRef.current.style.transform = magScale;
+    } else {
+      if (cache.coreActive) {
+        cache.coreActive = false;
+        if (refractWrapRef.current) refractWrapRef.current.style.clipPath = 'none';
+        if (coreRef.current) coreRef.current.style.display = 'none';
+      }
+      if (pUnit > 0.01) {
+        if (isLiquidOptics) {
+          updateSvgFilters('liquid-fallback', 0);
+        } else if (mat === 'blur') {
+          updateSvgFilters('blur-glass', 0);
+        } else {
+          updateSvgFilters('none', 0);
+        }
       } else {
         updateSvgFilters('none', 0);
       }
-    } else {
-      updateSvgFilters('none', 0);
     }
 
     // 底层精确 evenodd 镂空：跨越水滴边界时一刀切半变色、零重影；末段消融进 [ + ] 时提前撤去
@@ -461,7 +571,9 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
         baseContentRef.current.style.clipPath = 'none';
       }
     }
-  }, [updateSvgFilters]);
+    },
+    [syncShellBackdrop, updateSvgFilters],
+  );
 
   const startLoop = useCallback(() => {
     const p = physicsRef.current;
@@ -483,9 +595,9 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
       let targetJelly = 0;
 
       for (let s = 0; s < subSteps; s += 1) {
-        // 1. 水平跟随弹簧（高张力液态玻璃，紧致跟手、左右完全对称）
-        const kX = pt.dragging ? 680 : 500;
-        const dX = pt.dragging ? 44 : 36;
+        // 1. 水平跟随弹簧（恢复灵动水感追随惯性，左右完全对称）
+        const kX = pt.dragging ? 600 : 440;
+        const dX = pt.dragging ? 36 : 28;
         const aX = (p.targetX - p.x) * kX - p.vx * dX;
         const prevVx = p.vx;
         p.vx += aX * dt;
@@ -504,15 +616,15 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
           }
         }
 
-        // 2. 按下破界扩张弹簧（高张力轻弹过冲 ~1.06 -> 1.0，干脆利落）
+        // 2. 按下破界扩张弹簧（恢复 ζ≈0.52 灵动按下弹跳）
         const expanding = p.targetExpand > 0.5;
-        const kE = expanding ? 560 : 480;
-        const dE = expanding ? (reduced ? 48 : 31) : (reduced ? 46 : 36);
+        const kE = expanding ? 540 : 460;
+        const dE = expanding ? (reduced ? 46 : 24) : (reduced ? 44 : 32);
         const aE = (p.targetExpand - p.expand) * kE - p.vExpand * dE;
         p.vExpand += aE * dt;
         p.expand += p.vExpand * dt;
 
-        // 3. 专属体积守恒果冻纵横比弹簧（ζ≈0.70 高密度液态玻璃，紧致一次回弹无多余水波）
+        // 3. 专属体积守恒水感果冻纵横比弹簧（恢复 ζ≈0.43 饱满 Q 弹水波）
         if (reduced) {
           p.jelly = 0;
           p.vJelly = 0;
@@ -529,27 +641,27 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
           }
           const overDepth = Math.max(overLeft, overRight);
 
-          // 驱动 A：双向高速拉伸（克制拉宽压扁，紧致韧性）
+          // 驱动 A：双向高速拉伸（恢复饱满水感拉宽压扁）
           const speedStretch =
-            Math.tanh(Math.max(0, absVx - 90) / 950) * (pt.dragging ? 0.14 : 0.1);
+            Math.tanh(Math.max(0, absVx - 60) / 850) * (pt.dragging ? 0.25 : 0.18);
 
-          // 驱动 B：中段急停 / 折返惯性挤压（克制 Q 弹，边缘侧漏区让位给轻度外拉延展）
+          // 驱动 B：中段急停 / 折返惯性挤压（饱满 Q 弹，边缘侧漏区让位给轻度外拉延展）
           const accel = (p.vx - prevVx) / Math.max(dt, 1e-4);
           const isDecelOrReverse = prevVx * accel < 0 || Math.sign(p.vx) !== Math.sign(prevVx);
-          if (overDepth <= 1 && isDecelOrReverse && Math.abs(accel) > 1600 && pUnitNow > 0.25) {
-            const decelMag = Math.min(1, (Math.abs(accel) - 1600) / 9000);
-            p.vJelly -= decelMag * 1.5 * dt * 60;
+          if (overDepth <= 1 && isDecelOrReverse && Math.abs(accel) > 1200 && pUnitNow > 0.25) {
+            const decelMag = Math.min(1, (Math.abs(accel) - 1200) / 9000);
+            p.vJelly -= decelMag * 3.4 * dt * 60;
           }
 
-          // 驱动 C：左右对称边缘侧向极克制外拉张力
+          // 驱动 C：左右对称边缘微拉张力（保持 ~10px 清爽侧漏同时带柔韧水感）
           const edgeRatio = EDGE_MAX_OFFSET > 0 ? clamp(overDepth / EDGE_MAX_OFFSET, 0, 1) : 0;
-          const edgeStretch = edgeRatio * 0.025;
+          const edgeStretch = edgeRatio * 0.04;
           const rawTargetJelly = Math.max(speedStretch, edgeStretch);
           // 静止收拢时强制归零保证几何端正
           const jellyFade = pt.active || pUnitNow >= 0.15 ? 1 : clamp(pUnitNow / 0.15, 0, 1);
           targetJelly = clamp(rawTargetJelly * jellyFade, JELLY_MIN, JELLY_MAX);
 
-          const aJ = (targetJelly - p.jelly) * 460 - p.vJelly * 30;
+          const aJ = (targetJelly - p.jelly) * 340 - p.vJelly * 16;
           p.vJelly += aJ * dt;
           p.jelly += p.vJelly * dt;
           if (p.jelly < JELLY_MIN) {
@@ -774,7 +886,7 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
         setActiveSize({ w: activeW, h: activeH });
       }
 
-      if (materialRef.current === 'liquid') {
+      if (materialRef.current === 'liquid' || materialRef.current === 'ios-liquid') {
         if (
           mapDimsRef.current.w !== activeW ||
           mapDimsRef.current.h !== activeH ||
@@ -784,6 +896,22 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
           const url = buildDropletDisplacementMap(activeW, activeH, DROPLET_BEZEL);
           mapUrlRef.current = url;
           setDropletMapUrl(url);
+        }
+      }
+      if (materialRef.current === 'ios-liquid') {
+        const sw = Math.round(dockW);
+        const sh = Math.round(dockH);
+        if (
+          sw >= 48 &&
+          sh >= 24 &&
+          (shellMapDimsRef.current.w !== sw ||
+            shellMapDimsRef.current.h !== sh ||
+            !shellMapUrlRef.current)
+        ) {
+          shellMapDimsRef.current = { w: sw, h: sh };
+          const sUrl = buildDropletDisplacementMap(sw, sh, SHELL_BEZEL);
+          shellMapUrlRef.current = sUrl;
+          setShellMapUrl(sUrl);
         }
       }
 
@@ -843,10 +971,13 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
   useEffect(() => {
     // 切换材质时重置 DOM 滤镜缓存以立即生效
     domCacheRef.current.backdropMode = '';
+    domCacheRef.current.fgFilterMode = '';
+    domCacheRef.current.shellBackdropMode = '';
+    domCacheRef.current.coreActive = false;
     domCacheRef.current.filterW = 0;
     domCacheRef.current.filterH = 0;
-    if (material === 'liquid') {
-      const { activeW, activeH } = layoutRef.current;
+    if (material === 'liquid' || material === 'ios-liquid') {
+      const { activeW, activeH, dockW, dockH } = layoutRef.current;
       if (
         activeW > 0 &&
         activeH > 0 &&
@@ -857,9 +988,26 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
         mapUrlRef.current = url;
         setDropletMapUrl(url);
       }
+      if (material === 'ios-liquid') {
+        const sw = Math.round(dockW);
+        const sh = Math.round(dockH);
+        if (
+          sw >= 48 &&
+          sh >= 24 &&
+          (shellMapDimsRef.current.w !== sw ||
+            shellMapDimsRef.current.h !== sh ||
+            !shellMapUrlRef.current)
+        ) {
+          shellMapDimsRef.current = { w: sw, h: sh };
+          const sUrl = buildDropletDisplacementMap(sw, sh, SHELL_BEZEL);
+          shellMapUrlRef.current = sUrl;
+          setShellMapUrl(sUrl);
+        }
+      }
     }
+    syncShellBackdrop();
     applyDom();
-  }, [material, applyDom]);
+  }, [material, syncShellBackdrop, applyDom]);
 
   // 4 页横滑轻盈亮环联动（关闭重型 SVG 折射保 60fps）
   useEffect(() => {
@@ -1226,17 +1374,25 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
       restBgRef,
       backdropGlassRef,
       activeBgRef,
+      refractWrapRef,
       refractRef,
       magnifyRef,
       cloneRef,
+      coreRef,
+      coreMagnifyRef,
+      coreCloneRef,
       rimRef,
       bgFilterRef,
       bgFeImageRef,
       bgDispRRef,
       bgDispGRef,
       bgDispBRef,
+      fgFilterRef,
+      fgFeImageRef,
+      fgDispRef,
       entryRef,
       entryCloneRef,
+      entryCoreCloneRef,
     },
     setTabRef,
     pointerHandlers: {
@@ -1250,5 +1406,6 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
     dockSize,
     activeSize,
     dropletMapUrl,
+    shellMapUrl,
   };
 }

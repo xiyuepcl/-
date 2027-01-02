@@ -250,7 +250,91 @@ input[type='date']::-webkit-calendar-picker-indicator {
     inset 0 -1px 2px rgba(0, 0, 0, 0.3);
 }
 
-/* 2. 背景模糊：18px 磨砂毛玻璃，保留破界清透高光液滴与果冻物理，关闭 SVG 折射 */
+/* 2. 苹果液态（ios-liquid）：iOS 26 级高通透折射水晶外壳（周圈弯月面折射 + 亮银 135° 菲涅尔高光环） */
+.dock-shell-bg[data-dock-material='ios-liquid'],
+.dock-capsule[data-dock-material='ios-liquid'] {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(255, 255, 255, 0.14) 50%,
+    rgba(255, 255, 255, 0.24) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.56);
+  -webkit-backdrop-filter: blur(3px) saturate(185%);
+  backdrop-filter: blur(3px) saturate(185%);
+  box-shadow:
+    0 12px 34px -4px rgba(15, 23, 42, 0.14),
+    0 3px 10px rgba(15, 23, 42, 0.06),
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.88),
+    inset 0 -1.5px 3px rgba(15, 23, 42, 0.08),
+    inset 0 0 16px rgba(255, 255, 255, 0.18);
+}
+.dock-shell-bg[data-dock-material='ios-liquid']::before,
+.dock-capsule[data-dock-material='ios-liquid']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  padding: 1.5px;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(255, 255, 255, 0.34) 24%,
+    rgba(255, 255, 255, 0.08) 50%,
+    rgba(255, 255, 255, 0.28) 76%,
+    rgba(255, 255, 255, 0.9) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+.dark .dock-shell-bg[data-dock-material='ios-liquid'],
+.dark .dock-capsule[data-dock-material='ios-liquid'] {
+  background: linear-gradient(
+    180deg,
+    rgba(38, 42, 54, 0.34) 0%,
+    rgba(18, 20, 28, 0.22) 52%,
+    rgba(30, 34, 46, 0.3) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  -webkit-backdrop-filter: blur(3px) saturate(185%);
+  backdrop-filter: blur(3px) saturate(185%);
+  box-shadow:
+    0 14px 38px -4px rgba(0, 0, 0, 0.56),
+    0 3px 10px rgba(0, 0, 0, 0.28),
+    inset 0 1.2px 1.8px rgba(255, 255, 255, 0.38),
+    inset 0 -1.5px 3px rgba(0, 0, 0, 0.42),
+    inset 0 0 18px rgba(255, 255, 255, 0.05);
+}
+.dark .dock-shell-bg[data-dock-material='ios-liquid']::before,
+.dark .dock-capsule[data-dock-material='ios-liquid']::before {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.66) 0%,
+    rgba(255, 255, 255, 0.16) 26%,
+    rgba(255, 255, 255, 0.03) 50%,
+    rgba(255, 255, 255, 0.14) 76%,
+    rgba(255, 255, 255, 0.46) 100%
+  );
+}
+
+/* 苹果液态底层图标与文字极微柔光护目，保证滚过彩色图表或深色卡片时依然清晰可读 */
+.dock-nav[data-dock-material='ios-liquid'] [role='tab']:not(.dock-entry-btn) {
+  text-shadow: 0 0 6px rgba(255, 255, 255, 0.72);
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.42));
+}
+.dark .dock-nav[data-dock-material='ios-liquid'] [role='tab']:not(.dock-entry-btn) {
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.58);
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.42));
+}
+
+/* 3. 背景模糊：18px 磨砂毛玻璃，保留破界清透高光液滴与果冻物理，关闭 SVG 折射 */
 .dock-shell-bg[data-dock-material='blur'],
 .dock-capsule[data-dock-material='blur'] {
   background: rgba(255, 255, 255, 0.64);
@@ -302,12 +386,26 @@ input[type='date']::-webkit-calendar-picker-indicator {
   transform-origin: center center;
 }
 
-/* 静止态低调半透明底托（内嵌于 60px 外壳，上下留 6px 边距，无折射无高亮框） */
+/* 静止态低调半透明底托（ios-liquid 升级为清透高亮小玻璃胶囊） */
 .dock-droplet-rest-bg {
   background: rgba(15, 23, 42, 0.075);
 }
 .dark .dock-droplet-rest-bg {
   background: rgba(255, 255, 255, 0.13);
+}
+.dock-droplet[data-dock-material='ios-liquid'] .dock-droplet-rest-bg {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0.42) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    inset 0 1px 1.2px rgba(255, 255, 255, 0.92),
+    0 2px 8px -2px rgba(15, 23, 42, 0.12);
+}
+.dark .dock-droplet[data-dock-material='ios-liquid'] .dock-droplet-rest-bg {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.11) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.34),
+    0 2px 10px -2px rgba(0, 0, 0, 0.34);
 }
 
 /* 背景与外壳边线折射层：仅激活态通过 JS 挂载 backdrop-filter: url(#dock-backdrop-refract) */
@@ -318,22 +416,36 @@ input[type='date']::-webkit-calendar-picker-indicator {
   pointer-events: none;
 }
 
-/* 激活态纯水通透内核（严禁乳白雾膜遮蔽折射画面） */
+/* 激活态纯水通透内核 + 外环细腻弯月面厚度渐晕（中心 0%~62% 严格全透） */
 .dock-droplet-active-bg {
-  background: radial-gradient(
-    115% 110% at 50% 50%,
-    transparent 0%,
-    transparent 68%,
-    rgba(255, 255, 255, 0.06) 100%
-  );
+  background:
+    radial-gradient(
+      106% 106% at 50% 50%,
+      transparent 0%,
+      transparent 62%,
+      rgba(15, 23, 42, 0.045) 82%,
+      rgba(255, 255, 255, 0.22) 100%
+    ),
+    radial-gradient(
+      88% 60% at 50% 0%,
+      rgba(255, 255, 255, 0.28) 0%,
+      transparent 68%
+    );
 }
 .dark .dock-droplet-active-bg {
-  background: radial-gradient(
-    115% 110% at 50% 50%,
-    transparent 0%,
-    transparent 70%,
-    rgba(255, 255, 255, 0.04) 100%
-  );
+  background:
+    radial-gradient(
+      106% 106% at 50% 50%,
+      transparent 0%,
+      transparent 64%,
+      rgba(0, 0, 0, 0.14) 84%,
+      rgba(255, 255, 255, 0.12) 100%
+    ),
+    radial-gradient(
+      88% 60% at 50% 0%,
+      rgba(255, 255, 255, 0.16) 0%,
+      transparent 68%
+    );
 }
 .dock-droplet[data-dock-material='blur'] .dock-droplet-active-bg {
   background: radial-gradient(
@@ -397,15 +509,17 @@ input[type='date']::-webkit-calendar-picker-indicator {
   pointer-events: none;
 }
 
-.dock-droplet[data-dock-material='liquid'] .dock-droplet-rim {
-  border-color: rgba(255, 255, 255, 0.42);
+.dock-droplet[data-dock-material='liquid'] .dock-droplet-rim,
+.dock-droplet[data-dock-material='ios-liquid'] .dock-droplet-rim {
+  border-color: rgba(255, 255, 255, 0.62);
   box-shadow:
-    inset 0 1.2px 2px rgba(255, 255, 255, 0.65),
-    inset 0 -1.5px 3px rgba(15, 23, 42, 0.1),
-    inset 2.5px 0 3.5px -1.5px rgba(56, 189, 248, 0.28),
-    inset -2.5px 0 3.5px -1.5px rgba(251, 146, 60, 0.24),
-    0 12px 32px -8px rgba(15, 23, 42, 0.26),
-    0 3px 10px rgba(15, 23, 42, 0.09);
+    inset 0 2px 3px rgba(255, 255, 255, 0.82),
+    inset 0 -2px 4px rgba(15, 23, 42, 0.12),
+    inset 3.5px 0 4.5px -1.5px rgba(56, 189, 248, 0.34),
+    inset -3.5px 0 4.5px -1.5px rgba(251, 146, 60, 0.28),
+    inset 0 0 12px rgba(255, 255, 255, 0.2),
+    0 14px 36px -8px rgba(15, 23, 42, 0.28),
+    0 3px 11px rgba(15, 23, 42, 0.1);
 }
 
 .dark .dock-droplet-rim {
@@ -426,15 +540,17 @@ input[type='date']::-webkit-calendar-picker-indicator {
     rgba(255, 255, 255, 0.44) 100%
   );
 }
-.dark .dock-droplet[data-dock-material='liquid'] .dock-droplet-rim {
-  border-color: rgba(255, 255, 255, 0.2);
+.dark .dock-droplet[data-dock-material='liquid'] .dock-droplet-rim,
+.dark .dock-droplet[data-dock-material='ios-liquid'] .dock-droplet-rim {
+  border-color: rgba(255, 255, 255, 0.28);
   box-shadow:
-    inset 0 1.2px 2px rgba(255, 255, 255, 0.32),
-    inset 0 -1.5px 3px rgba(0, 0, 0, 0.5),
-    inset 2.5px 0 4px -1.5px rgba(56, 189, 248, 0.32),
-    inset -2.5px 0 4px -1.5px rgba(251, 146, 60, 0.26),
-    0 14px 36px -8px rgba(0, 0, 0, 0.66),
-    0 3px 12px rgba(0, 0, 0, 0.36);
+    inset 0 1.8px 3px rgba(255, 255, 255, 0.42),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.56),
+    inset 3.5px 0 5px -1.5px rgba(56, 189, 248, 0.36),
+    inset -3.5px 0 5px -1.5px rgba(251, 146, 60, 0.3),
+    inset 0 0 12px rgba(255, 255, 255, 0.06),
+    0 16px 38px -8px rgba(0, 0, 0, 0.7),
+    0 3px 12px rgba(0, 0, 0, 0.38);
 }
 
 .dock-droplet[data-dock-material='translucent'] .dock-droplet-rim {

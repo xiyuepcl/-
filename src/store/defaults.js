@@ -2,7 +2,7 @@
 export const SCHEMA_VERSION = 1;
 export const STORAGE_KEY = 'scoretrail:data:v1';
 export const APP_ID = 'ScoreTrail';
-export const APP_VERSION = '2.0';
+export const APP_VERSION = '2.1';
 
 export const EXAM_TYPES = [
   { key: 'major', label: '大考' },
@@ -45,7 +45,8 @@ export const DEFAULT_CUSTOM_PALETTE = Object.freeze({
 });
 
 export const DOCK_MATERIALS = Object.freeze([
-  { key: 'liquid', label: '液态玻璃', desc: '高通透轻磨砂外壳 + 破界水晶液滴双层折射与 RGB 棱镜色散 + 对称果冻物理' },
+  { key: 'liquid', label: '液态玻璃', desc: '酷安轻磨砂外壳 + 双区强折射水晶液滴，中心锐利边缘弯折' },
+  { key: 'ios-liquid', label: '苹果液态', desc: 'iOS 26 级通透折射水晶外壳（整条底栏周圈弯月面折射与亮银高光）+ 强折射液滴' },
   { key: 'blur', label: '背景模糊', desc: '18px 磨砂毛玻璃 + 破界清透高光液滴与果冻物理，关闭 SVG 折射' },
   { key: 'translucent', label: '半透明', desc: '关闭实时模糊与 SVG 滤镜，保留破界与果冻物理，极速省电' },
 ]);

@@ -58,6 +58,7 @@ import { ANIMATION_SPEEDS, scaledMs } from '../../theme/motion';
 import { useTheme } from '../../theme/ThemeProvider';
 import { buildCsv } from '../../lib/csv';
 import { buildBackup, mergeBackupData, parseBackup } from '../../lib/backup';
+import { buildDropletDisplacementMap, supportsSvgBackdropFilter } from '../../lib/dropletDisplacement';
 import { formatBaseUrlPreview, normalizeApiKey, testAiConnection } from '../../lib/aiClient';
 import {
   applyNativeRefreshRateMode,
@@ -114,6 +115,102 @@ const PALETTE_FIELDS = [
   { key: 'surface', label: '卡片底色' },
   { key: 'text', label: '主文字色' },
 ];
+
+/** 设置页底栏材质实时迷你预览条（选中 ios-liquid 时内置轻量 SVG 折射滤镜，直观看见周圈弯折） */
+function DockMaterialPreview({ material, accentHex, borderHex }) {
+  const canSvg = useMemo(() => supportsSvgBackdropFilter(), []);
+  const previewMapUrl = useMemo(() => {
+    if (material !== 'ios-liquid' || !canSvg) return '';
+    return buildDropletDisplacementMap(242, 50, 10);
+  }, [material, canSvg]);
+
+  const useIosSvg = material === 'ios-liquid' && Boolean(previewMapUrl) && canSvg;
+
+  return (
+    <div className="relative mt-2.5 flex h-[76px] items-center justify-center overflow-hidden rounded-2xl border border-line bg-muted/40">
+      {useIosSvg && (
+        <svg
+          aria-hidden="true"
+          width="0"
+          height="0"
+          className="pointer-events-none fixed left-0 top-0 h-0 w-0 overflow-hidden"
+        >
+          <defs>
+            <filter
+              id="settings-ios-shell-refract"
+              x="0"
+              y="0"
+              width="242"
+              height="50"
+              filterUnits="userSpaceOnUse"
+              primitiveUnits="userSpaceOnUse"
+              colorInterpolationFilters="sRGB"
+            >
+              <feGaussianBlur
+                in="SourceGraphic"
+                stdDeviation="1.0"
+                edgeMode="duplicate"
+                result="pSoft"
+              />
+              <feColorMatrix in="pSoft" type="saturate" values="1.4" result="pVivid" />
+              <feImage
+                href={previewMapUrl}
+                x="0"
+                y="0"
+                width="242"
+                height="50"
+                preserveAspectRatio="none"
+                result="pMap"
+              />
+              <feDisplacementMap
+                in="pVivid"
+                in2="pMap"
+                scale="9.5"
+                xChannelSelector="R"
+                yChannelSelector="G"
+              />
+            </filter>
+          </defs>
+        </svg>
+      )}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-80"
+        style={{
+          background: `radial-gradient(circle at 18% 45%, ${accentHex}5e, transparent 42%), radial-gradient(circle at 80% 55%, #F973164d, transparent 40%), linear-gradient(90deg, transparent 0%, ${accentHex}1c 50%, transparent 100%), repeating-linear-gradient(90deg, ${borderHex} 0 1px, transparent 1px 16px)`,
+        }}
+      />
+      <div
+        data-dock-material={material}
+        className="dock-shell-bg relative flex h-[50px] w-[242px] items-center gap-1 px-1.5 py-1 text-[10.5px] font-semibold text-fg/85"
+        style={
+          useIosSvg
+            ? { WebkitBackdropFilter: 'none', backdropFilter: 'url(#settings-ios-shell-refract)' }
+            : undefined
+        }
+      >
+        <span
+          className={`relative flex h-[40px] w-[56px] shrink-0 items-center justify-center rounded-full text-accent ${
+            material === 'liquid'
+              ? 'border border-white/85 bg-white/10 shadow-[inset_0_1px_1.5px_rgba(255,255,255,0.9),inset_2px_0_3px_-1px_rgba(56,189,248,0.45),inset_-2px_0_3px_-1px_rgba(251,146,60,0.38),0_4px_12px_-3px_rgba(15,23,42,0.22)] dark:border-white/45 dark:bg-white/[0.04]'
+              : material === 'ios-liquid'
+                ? 'border border-white/80 bg-white/55 shadow-[inset_0_1px_1.2px_rgba(255,255,255,0.94),0_2px_8px_-2px_rgba(15,23,42,0.14)] dark:border-white/25 dark:bg-white/16'
+                : material === 'blur'
+                  ? 'border border-white/65 bg-white/25 shadow-[inset_0_1px_1px_rgba(255,255,255,0.7)] dark:border-white/25 dark:bg-white/12'
+                  : 'bg-black/7 dark:bg-white/12'
+          }`}
+        >
+          分析
+        </span>
+        <span className="flex h-[40px] w-[56px] shrink-0 items-center justify-center rounded-full">总表</span>
+        <span className="dock-entry-btn mx-0.5 flex h-[34px] w-[46px] shrink-0 items-center justify-center rounded-full bg-accent text-on-accent">
+          <Plus size={16} strokeWidth={2.7} />
+        </span>
+        <span className="flex h-[40px] w-[56px] shrink-0 items-center justify-center rounded-full">设置</span>
+      </div>
+    </div>
+  );
+}
 
 /** 第一层：整卡可折叠（grid-template-rows: 0fr -> 1fr + opacity，预留安全内边距不裁剪阴影/描边） */
 function SettingsAccordionCard({
@@ -1168,7 +1265,7 @@ export default function SettingsPage() {
                 />
               </div>
 
-              {/* 底栏材质 */}
+              {/* 底栏材质（2×2 卡片网格，360px 零折行） */}
               <div className="border-t border-line pt-3.5">
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 text-xs font-medium text-fg-2">
@@ -1177,44 +1274,34 @@ export default function SettingsPage() {
                   </span>
                   <span className="text-[11px] text-fg-3">仅手机 / 窄屏悬浮 Dock</span>
                 </div>
-                <Segmented
-                  value={currentDockMaterial}
-                  onChange={setDockMaterial}
-                  options={DOCK_MATERIALS.map((m) => ({ value: m.key, label: m.label }))}
-                  className="w-full sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none"
-                />
-                <p className="mt-1.5 text-[11px] text-fg-3">{currentDockObj.desc}</p>
-                {openCards.appearance && (
-                  <div className="relative mt-2.5 flex h-[76px] items-center justify-center overflow-hidden rounded-2xl border border-line bg-muted/40">
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 opacity-75"
-                      style={{
-                        background: `radial-gradient(circle at 18% 45%, ${theme.accent}52, transparent 42%), radial-gradient(circle at 80% 55%, #F9731644, transparent 40%), linear-gradient(90deg, transparent 0%, ${theme.accent}18 50%, transparent 100%), repeating-linear-gradient(90deg, ${theme.border} 0 1px, transparent 1px 16px)`,
-                      }}
-                    />
-                    <div
-                      data-dock-material={currentDockMaterial}
-                      className="dock-shell-bg relative flex h-[50px] w-fit items-center gap-1 px-1.5 py-1 text-[10.5px] font-semibold text-fg/85"
-                    >
-                      <span
-                        className={`relative flex h-[40px] w-[56px] items-center justify-center rounded-full text-accent ${
-                          currentDockMaterial === 'liquid'
-                            ? 'border border-white/85 bg-white/10 shadow-[inset_0_1px_1.5px_rgba(255,255,255,0.9),inset_2px_0_3px_-1px_rgba(56,189,248,0.45),inset_-2px_0_3px_-1px_rgba(251,146,60,0.38),0_4px_12px_-3px_rgba(15,23,42,0.22)] dark:border-white/45 dark:bg-white/[0.04]'
-                            : currentDockMaterial === 'blur'
-                              ? 'border border-white/65 bg-white/25 shadow-[inset_0_1px_1px_rgba(255,255,255,0.7)] dark:border-white/25 dark:bg-white/12'
-                              : 'bg-black/7 dark:bg-white/12'
+                <div className="grid grid-cols-2 gap-2" role="group" aria-label="底栏材质预设">
+                  {DOCK_MATERIALS.map((m) => {
+                    const active = currentDockMaterial === m.key;
+                    return (
+                      <button
+                        key={m.key}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setDockMaterial(m.key)}
+                        className={`flex items-center justify-between gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
+                          active
+                            ? 'border-accent bg-accent-soft text-fg'
+                            : 'border-line bg-surface text-fg-2 hover:bg-muted hover:text-fg'
                         }`}
                       >
-                        分析
-                      </span>
-                      <span className="flex h-[40px] w-[56px] items-center justify-center rounded-full">总表</span>
-                      <span className="dock-entry-btn mx-0.5 flex h-[34px] w-[46px] items-center justify-center rounded-full bg-accent text-on-accent">
-                        <Plus size={16} strokeWidth={2.7} />
-                      </span>
-                      <span className="flex h-[40px] w-[56px] items-center justify-center rounded-full">设置</span>
-                    </div>
-                  </div>
+                        <span className="truncate">{m.label}</span>
+                        {active && <Check size={13} strokeWidth={2.6} className="shrink-0 text-accent" />}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-1.5 text-[11px] text-fg-3">{currentDockObj.desc}</p>
+                {openCards.appearance && (
+                  <DockMaterialPreview
+                    material={currentDockMaterial}
+                    accentHex={theme.accent}
+                    borderHex={theme.border}
+                  />
                 )}
               </div>
 
