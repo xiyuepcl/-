@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -34,10 +33,16 @@ import {
 import { useAppStore } from '../../store/useAppStore';
 import { DEFAULT_AI_CONFIG, useAiConfigStore } from '../../store/aiConfigStore';
 import { useUiStore } from '../../store/uiStore';
-import { DEFAULT_SUBJECTS, DOCK_MATERIALS, MOBILE_FILTER_MODES, PAGE_TRANSITIONS } from '../../store/defaults';
-import { ACCENTS, BASE, normalizeHex } from '../../theme/palette';
-import { ANIMATION_SPEEDS, scaledMs, tweenTransition } from '../../theme/motion';
-import { useMotionScale, useTheme } from '../../theme/ThemeProvider';
+import {
+  DEFAULT_SUBJECTS,
+  DOCK_MATERIALS,
+  MOBILE_FILTER_MODES,
+  PAGE_TRANSITIONS,
+  getPageTransitionDuration,
+} from '../../store/defaults';
+import { ACCENTS, BASE, getContrastText, normalizeHex } from '../../theme/palette';
+import { ANIMATION_SPEEDS, scaledMs } from '../../theme/motion';
+import { useTheme } from '../../theme/ThemeProvider';
 import { buildCsv } from '../../lib/csv';
 import { buildBackup, mergeBackupData, parseBackup } from '../../lib/backup';
 import { normalizeBaseUrl, testAiConnection } from '../../lib/aiClient';
@@ -61,13 +66,13 @@ const THEME_MODES = [
 const RANK_MODES = [
   {
     value: 'skip',
-    title: '模式 A：自动跳过空白点（默认）',
-    desc: '未公布的排名直接跳过，绝不按 0 名绘制，相邻有效排名自然相连。',
+    title: '直接跳过（默认）',
+    desc: '没公布排名的场次直接略过，把前后有排名的场次连起来。例如第 2 次小测没出班排，折线会从第 1 次直接连到第 3 次。',
   },
   {
     value: 'carry',
-    title: '模式 B：沿用上次排名',
-    desc: '在当前筛选序列内严格按考试日期正序向前查找最近有效排名延续显示（最早一场缺失则跳过）；绝不修改原始空记录，Tooltip 标注“沿用上次”，且绝不纳入统计摘要计算。',
+    title: '沿用上次排名',
+    desc: '暂时用前一次的排名顶上，让折线保持连续（首次就缺排名时仍跳过）。例如第 2 次没出班排，会先按第 1 次的排名画图并标出“沿用上次”；不会改动原记录，也不计入平均、最高等统计。',
   },
 ];
 
@@ -76,6 +81,36 @@ const PALETTE_FIELDS = [
   { key: 'surface', label: '卡片底色' },
   { key: 'text', label: '主文字色' },
 ];
+
+function AppearanceCollapse({ icon: Icon, title, summary, open, onToggle, children }) {
+  return (
+    <div className="overflow-hidden rounded-xl border border-line">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onToggle}
+        className="flex w-full items-center justify-between gap-2 bg-muted/35 px-3.5 py-2.5 text-left text-xs font-medium text-fg transition hover:bg-muted/60"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <Icon size={14} className="shrink-0 text-accent" />
+          <span className="truncate">{title}</span>
+        </span>
+        <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] text-fg-3">
+          {summary}
+          <ChevronDown
+            size={15}
+            className={`shrink-0 text-fg-3 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+          />
+        </span>
+      </button>
+      <div className="ui-collapse" data-open={open ? 'true' : 'false'} aria-hidden={!open}>
+        <div className="ui-collapse-inner">
+          <div className="border-t border-line p-3.5">{children}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function HexColorControl({ label, value, fallbackHex, isCustom, onChange, onReset }) {
   const [text, setText] = useState(value || fallbackHex);
@@ -344,7 +379,6 @@ export default function SettingsPage() {
   const settingsSection = useUiStore((s) => s.settingsSection);
   const clearSettingsSection = useUiStore((s) => s.clearSettingsSection);
   const theme = useTheme();
-  const motionScale = useMotionScale();
 
   // 跨页锚点定位（如从录入页「配置 AI」跳转并高亮此卡片）
   const aiConfigCardRef = useRef(null);
@@ -380,21 +414,28 @@ export default function SettingsPage() {
     return () => clearTimeout(t);
   }, [aiConfigHighlight]);
 
-  // 进阶自定义配色展开状态
+  // 外观折叠栏状态（纯临时 UI 状态，不写入 localStorage，默认全部收起）
+  const [themeSectionOpen, setThemeSectionOpen] = useState(false);
+  const [motionSectionOpen, setMotionSectionOpen] = useState(false);
+  const [dockSectionOpen, setDockSectionOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+
   const activeMode = theme.mode; // 'light' | 'dark'
   const activeModePalette = settings.customPalette?.[activeMode] ?? { bg: '', surface: '', text: '' };
   const hasModeCustomPalette = Boolean(activeModePalette.bg || activeModePalette.surface || activeModePalette.text);
-  const [advancedOpen, setAdvancedOpen] = useState(hasModeCustomPalette);
 
   const currentSpeedObj = ANIMATION_SPEEDS.find((s) => s.key === settings.animationSpeed) ?? ANIMATION_SPEEDS[1];
   const currentPageTransition = settings.pageTransition || 'slide';
   const currentTransitionObj = PAGE_TRANSITIONS.find((t) => t.key === currentPageTransition) ?? PAGE_TRANSITIONS[0];
-  const currentTransitionMs =
-    currentTransitionObj.key === 'none' ? 0 : scaledMs(currentTransitionObj.durationMs, currentSpeedObj.scale);
+  const currentTransitionMs = getPageTransitionDuration(currentTransitionObj.key, currentSpeedObj.scale);
   const currentDockMaterial = settings.dockMaterial || 'liquid';
   const currentDockObj = DOCK_MATERIALS.find((m) => m.key === currentDockMaterial) ?? DOCK_MATERIALS[0];
   const currentMobileFilterDefault = settings.mobileFilterDefault || 'collapsed';
   const currentMobileFilterObj = MOBILE_FILTER_MODES.find((m) => m.key === currentMobileFilterDefault) ?? MOBILE_FILTER_MODES[0];
+
+  const activeAccentObj = ACCENTS.find((a) => a.key === settings.accent) ?? null;
+  const accentSummaryLabel = settings.accent === 'custom' ? theme.accent : (activeAccentObj?.name ?? '钴蓝');
+  const motionSummaryLabel = `${currentSpeedObj.scale.toFixed(1)}x · ${currentTransitionObj.label}`;
 
   // AI 配置交互状态
   const [showApiKey, setShowApiKey] = useState(false);
@@ -529,86 +570,96 @@ export default function SettingsPage() {
           desc="内置 12 套预设印象色与自由调色盘，即时生效无闪烁；ECharts 图表将同步重绘。"
         />
 
-        <div className="space-y-5">
-          {/* 外观模式 */}
+        <div className="space-y-4">
+          {/* 外观模式（常驻单行展示，不折叠） */}
           <div>
             <div className="mb-2 text-xs font-medium text-fg-2">外观模式</div>
             <Segmented value={settings.themeMode} onChange={setThemeMode} options={THEME_MODES} className="w-full sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none" />
           </div>
 
-          {/* 12 套印象色 + 自定义印象色 */}
-          <div>
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-fg-2">印象色（12 套预设）</span>
-              {settings.accent === 'custom' && <Badge tone="accent">当前使用自定义色 {theme.accent}</Badge>}
-            </div>
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
-              {ACCENTS.map((a) => {
-                const active = settings.accent === a.key;
-                return (
-                  <button
-                    key={a.key}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setAccent(a.key)}
-                    className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-medium transition ${
-                      active
-                        ? 'border-accent bg-accent-soft text-fg'
-                        : 'border-line bg-surface text-fg-2 hover:bg-muted hover:text-fg'
-                    }`}
-                  >
-                    <span
-                      className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full shadow-inner"
-                      style={{ backgroundColor: a.hex }}
-                    >
-                      {active && <Check size={10} strokeWidth={3} className="text-white" />}
-                    </span>
-                    <span className="truncate">{a.name}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="mt-2.5">
-              <HexColorControl
-                label="自定义印象色"
-                value={settings.accent === 'custom' ? settings.customAccent : theme.accent}
-                fallbackHex="#3B82F6"
-                isCustom={settings.accent === 'custom'}
-                onChange={(hex) => setCustomAccent(hex)}
-                onReset={settings.accent === 'custom' ? () => setAccent('cobalt') : undefined}
-              />
-            </div>
-          </div>
-
-          {/* 进阶自定义配色（页面背景 / 卡片底色 / 主文字色） */}
-          <div className="overflow-hidden rounded-xl border border-line">
-            <button
-              type="button"
-              aria-expanded={advancedOpen}
-              onClick={() => setAdvancedOpen((v) => !v)}
-              className="flex w-full items-center justify-between gap-2 bg-muted/35 px-3.5 py-2.5 text-left text-xs font-medium text-fg transition hover:bg-muted/60"
+          {/* 3 条统一风格独立折叠栏（默认全部收起） */}
+          <div className="space-y-2.5">
+            {/* 折叠栏 1：主题配色 */}
+            <AppearanceCollapse
+              icon={Palette}
+              title="主题配色"
+              summary={
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="h-3 w-3 shrink-0 rounded-full border border-line"
+                    style={{ backgroundColor: theme.accent }}
+                  />
+                  <span className="num text-fg-2">{accentSummaryLabel}</span>
+                </>
+              }
+              open={themeSectionOpen}
+              onToggle={() => setThemeSectionOpen((v) => !v)}
             >
-              <span className="flex flex-wrap items-center gap-2">
-                <Sliders size={14} className="text-accent" />
-                <span>进阶自定义配色（背景 / 卡片 / 文字）</span>
-                {hasModeCustomPalette && <Badge tone="accent">已定制</Badge>}
-              </span>
-              <ChevronDown
-                size={15}
-                className={`shrink-0 text-fg-3 transition-transform duration-200 ${advancedOpen ? 'rotate-180' : ''}`}
-              />
-            </button>
-            <AnimatePresence initial={false}>
-              {advancedOpen && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: 'auto', opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={tweenTransition(motionScale, 0.2)}
-                  className="overflow-hidden"
+              <div className="space-y-3.5">
+                {/* ① 印象色（12 套预设）：6×2 纯色圆点网格 */}
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-fg-2">印象色（12 套预设）</span>
+                    <span className="num whitespace-nowrap text-[11px] font-medium text-accent">
+                      {settings.accent === 'custom' ? `自定义 · ${theme.accent}` : accentSummaryLabel}
+                    </span>
+                  </div>
+                  <div
+                    className="mx-auto mt-1.5 grid max-w-[360px] grid-cols-6 justify-items-center gap-x-2.5 gap-y-3 px-1.5 py-2"
+                    role="group"
+                    aria-label="12 套预设印象色"
+                  >
+                    {ACCENTS.map((a) => {
+                      const active = settings.accent === a.key;
+                      return (
+                        <button
+                          key={a.key}
+                          type="button"
+                          title={a.name}
+                          aria-label={a.name}
+                          aria-pressed={active}
+                          onClick={() => setAccent(a.key)}
+                          className={`flex h-9 w-9 items-center justify-center rounded-full border border-line/50 transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${
+                            active
+                              ? 'scale-[1.04] ring-2 ring-accent ring-offset-2 ring-offset-surface'
+                              : ''
+                          }`}
+                          style={{ backgroundColor: a.hex }}
+                        >
+                          {active && (
+                            <Check
+                              size={16}
+                              strokeWidth={3}
+                              style={{ color: getContrastText(a.hex) }}
+                              aria-hidden="true"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* ② 自定义印象色 */}
+                <HexColorControl
+                  label="自定义印象色"
+                  value={settings.accent === 'custom' ? settings.customAccent : theme.accent}
+                  fallbackHex="#3B82F6"
+                  isCustom={settings.accent === 'custom'}
+                  onChange={(hex) => setCustomAccent(hex)}
+                  onReset={settings.accent === 'custom' ? () => setAccent('cobalt') : undefined}
+                />
+
+                {/* ③ 进阶自定义配色（二级子折叠栏，默认收起） */}
+                <AppearanceCollapse
+                  icon={Sliders}
+                  title="进阶自定义配色（背景 / 卡片 / 文字）"
+                  summary={hasModeCustomPalette ? <Badge tone="accent">已定制</Badge> : null}
+                  open={advancedOpen}
+                  onToggle={() => setAdvancedOpen((v) => !v)}
                 >
-                  <div className="space-y-2.5 border-t border-line p-3.5">
+                  <div className="space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-fg-3">
                       <span>
                         当前编辑：<strong className="text-fg-2">{activeMode === 'dark' ? '暗色模式' : '亮色模式'}</strong>
@@ -644,107 +695,123 @@ export default function SettingsPage() {
                       })}
                     </div>
                   </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-
-          {/* 动画速度三档 */}
-          <div className="border-t border-line pt-4">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-xs font-medium text-fg-2">
-                <Gauge size={14} className="text-accent" />
-                动画速度
-              </span>
-              <span className="num text-[11px] text-fg-3">{currentSpeedObj.desc}</span>
-            </div>
-            <Segmented
-              value={settings.animationSpeed || 'balanced'}
-              onChange={setAnimationSpeed}
-              options={ANIMATION_SPEEDS.map((s) => ({ value: s.key, label: s.label }))}
-              className="w-full sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none"
-            />
-            <p className="num mt-1.5 text-[11px] text-fg-3">
-              参考手机系统动画缩放倍率：当前 {currentSpeedObj.scale}x（页面过渡 {currentTransitionMs}ms / 图表动画 {scaledMs(600, currentSpeedObj.scale)}ms）
-            </p>
-          </div>
-
-          {/* 页面切换动画 6 套预设 */}
-          <div className="border-t border-line pt-4">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-xs font-medium text-fg-2">
-                <ArrowLeftRight size={14} className="text-accent" />
-                页面切换动画
-              </span>
-              <span className="num text-[11px] text-fg-3">
-                {currentTransitionObj.label} · {currentTransitionMs}ms
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="group" aria-label="页面切换动画预设">
-              {PAGE_TRANSITIONS.map((t) => {
-                const active = currentPageTransition === t.key;
-                return (
-                  <button
-                    key={t.key}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setPageTransition(t.key)}
-                    className={`flex items-center justify-between gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
-                      active
-                        ? 'border-accent bg-accent-soft text-fg'
-                        : 'border-line bg-surface text-fg-2 hover:bg-muted hover:text-fg'
-                    }`}
-                  >
-                    <span className="truncate">{t.label}</span>
-                    {active && <Check size={13} strokeWidth={2.6} className="shrink-0 text-accent" />}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="mt-1.5 text-[11px] text-fg-3">{currentTransitionObj.desc}</p>
-          </div>
-
-          {/* 移动端底栏材质三档 */}
-          <div className="border-t border-line pt-4">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-xs font-medium text-fg-2">
-                <Layers size={14} className="text-accent" />
-                底栏材质
-              </span>
-              <span className="text-[11px] text-fg-3">仅手机 / 窄屏悬浮 Dock</span>
-            </div>
-            <Segmented
-              value={currentDockMaterial}
-              onChange={setDockMaterial}
-              options={DOCK_MATERIALS.map((m) => ({ value: m.key, label: m.label }))}
-              className="w-full sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none"
-            />
-            <p className="mt-1.5 text-[11px] text-fg-3">{currentDockObj.desc}</p>
-            {/* 桌面端材质对比预览条（直观展示三档差异） */}
-            <div className="relative mt-3 hidden h-16 overflow-hidden rounded-2xl border border-line bg-muted/40 md:flex md:items-center md:justify-center">
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 opacity-65"
-                style={{
-                  background: `radial-gradient(circle at 22% 50%, ${theme.accent}44, transparent 42%), radial-gradient(circle at 75% 50%, #F9731638, transparent 40%), repeating-linear-gradient(90deg, ${theme.border} 0 1px, transparent 1px 18px)`,
-                }}
-              />
-              <div
-                data-dock-material={currentDockMaterial}
-                className="dock-shell-bg relative flex h-[46px] w-fit items-center gap-1 px-1.5 py-1 text-[10.5px] font-medium text-fg-2"
-              >
-                <span className="flex h-full w-13 items-center justify-center rounded-full bg-black/7 text-accent dark:bg-white/12">分析</span>
-                <span className="flex h-full w-13 items-center justify-center rounded-full">总表</span>
-                <span className="dock-entry-btn mx-0.5 flex h-8 w-11 items-center justify-center rounded-full bg-accent text-on-accent">
-                  <Plus size={15} strokeWidth={2.5} />
-                </span>
-                <span className="flex h-full w-13 items-center justify-center rounded-full">设置</span>
+                </AppearanceCollapse>
               </div>
-            </div>
+            </AppearanceCollapse>
+
+            {/* 折叠栏 2：动画与切页 */}
+            <AppearanceCollapse
+              icon={ArrowLeftRight}
+              title="动画与切页"
+              summary={<span className="num text-fg-2">{motionSummaryLabel}</span>}
+              open={motionSectionOpen}
+              onToggle={() => setMotionSectionOpen((v) => !v)}
+            >
+              <div className="space-y-4">
+                {/* 动画速度三档 */}
+                <div>
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-fg-2">
+                      <Gauge size={14} className="text-accent" />
+                      动画速度
+                    </span>
+                    <span className="num text-[11px] text-fg-3">{currentSpeedObj.desc}</span>
+                  </div>
+                  <Segmented
+                    value={settings.animationSpeed || 'balanced'}
+                    onChange={setAnimationSpeed}
+                    options={ANIMATION_SPEEDS.map((s) => ({ value: s.key, label: s.label }))}
+                    className="w-full sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none"
+                  />
+                  <p className="num mt-1.5 text-[11px] text-fg-3">
+                    参考手机系统动画缩放倍率：当前 {currentSpeedObj.scale}x（页面过渡 {currentTransitionMs}ms / 图表动画 {scaledMs(600, currentSpeedObj.scale)}ms）
+                  </p>
+                </div>
+
+                {/* 页面切换动画 12 套预设（2 列 × 6 行网格） */}
+                <div className="border-t border-line pt-3.5">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-fg-2">
+                      <ArrowLeftRight size={14} className="text-accent" />
+                      页面切换动画
+                    </span>
+                    <span className="num text-[11px] text-fg-3">
+                      {currentTransitionObj.label} · {currentTransitionMs}ms
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2" role="group" aria-label="页面切换动画预设">
+                    {PAGE_TRANSITIONS.map((t) => {
+                      const active = currentPageTransition === t.key;
+                      return (
+                        <button
+                          key={t.key}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setPageTransition(t.key)}
+                          className={`flex items-center justify-between gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
+                            active
+                              ? 'border-accent bg-accent-soft text-fg'
+                              : 'border-line bg-surface text-fg-2 hover:bg-muted hover:text-fg'
+                          }`}
+                        >
+                          <span className="truncate">{t.label}</span>
+                          {active && <Check size={13} strokeWidth={2.6} className="shrink-0 text-accent" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-1.5 text-[11px] text-fg-3">{currentTransitionObj.desc}</p>
+                </div>
+              </div>
+            </AppearanceCollapse>
+
+            {/* 折叠栏 3：底栏材质 */}
+            <AppearanceCollapse
+              icon={Layers}
+              title="底栏材质"
+              summary={<span className="text-fg-2">{currentDockObj.label}</span>}
+              open={dockSectionOpen}
+              onToggle={() => setDockSectionOpen((v) => !v)}
+            >
+              <div>
+                <div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-fg-3">
+                  <span>悬浮导航栏质感</span>
+                  <span>仅手机 / 窄屏悬浮 Dock</span>
+                </div>
+                <Segmented
+                  value={currentDockMaterial}
+                  onChange={setDockMaterial}
+                  options={DOCK_MATERIALS.map((m) => ({ value: m.key, label: m.label }))}
+                  className="w-full sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none"
+                />
+                <p className="mt-1.5 text-[11px] text-fg-3">{currentDockObj.desc}</p>
+                {/* 桌面端材质对比预览条（直观展示三档差异） */}
+                <div className="relative mt-3 hidden h-16 overflow-hidden rounded-2xl border border-line bg-muted/40 md:flex md:items-center md:justify-center">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 opacity-65"
+                    style={{
+                      background: `radial-gradient(circle at 22% 50%, ${theme.accent}44, transparent 42%), radial-gradient(circle at 75% 50%, #F9731638, transparent 40%), repeating-linear-gradient(90deg, ${theme.border} 0 1px, transparent 1px 18px)`,
+                    }}
+                  />
+                  <div
+                    data-dock-material={currentDockMaterial}
+                    className="dock-shell-bg relative flex h-[46px] w-fit items-center gap-1 px-1.5 py-1 text-[10.5px] font-medium text-fg-2"
+                  >
+                    <span className="flex h-full w-13 items-center justify-center rounded-full bg-black/7 text-accent dark:bg-white/12">分析</span>
+                    <span className="flex h-full w-13 items-center justify-center rounded-full">总表</span>
+                    <span className="dock-entry-btn mx-0.5 flex h-8 w-11 items-center justify-center rounded-full bg-accent text-on-accent">
+                      <Plus size={15} strokeWidth={2.5} />
+                    </span>
+                    <span className="flex h-full w-13 items-center justify-center rounded-full">设置</span>
+                  </div>
+                </div>
+              </div>
+            </AppearanceCollapse>
           </div>
 
           {/* 首页筛选栏默认状态 */}
-          <div className="border-t border-line pt-4">
+          <div className="border-t border-line pt-3.5">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 text-xs font-medium text-fg-2">
                 <Filter size={14} className="text-accent" />
@@ -768,7 +835,7 @@ export default function SettingsPage() {
         <SectionTitle
           icon={AlertTriangle}
           title="缺失排名处理策略"
-          desc="缺失的考试分数始终自动跳过（绝不按 0 分绘制，也不虚构分数）；本开关仅控制未公布的班级排名 / 年级排名在趋势图中的呈现方式。"
+          desc="只影响未填或未公布班排 / 年排时趋势图的画法；缺失的分数始终自动跳过，绝不按 0 分计算。"
         />
         <div role="radiogroup" aria-label="缺失排名处理策略" className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
           {RANK_MODES.map((m) => {

@@ -1,8 +1,8 @@
-import { motion } from 'framer-motion';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { LayoutDashboard, PanelLeftClose, PanelLeftOpen, PenLine, Plus, Settings, Table2 } from 'lucide-react';
 import { useUiStore } from '../../store/uiStore';
 import { useMotionScale } from '../../theme/ThemeProvider';
-import { scaledMs, springTransition } from '../../theme/motion';
+import { scaledMs } from '../../theme/motion';
 import { Button } from '../ui/Button';
 import { LiquidDock } from './LiquidDock';
 
@@ -12,6 +12,13 @@ export const NAV_ITEMS = [
   { key: 'entry', label: '录入', full: '录入成绩', icon: PenLine },
   { key: 'settings', label: '设置', full: '设置', icon: Settings },
 ];
+
+function prefersReducedMotion() {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+  );
+}
 
 function Logo({ compact }) {
   return (
@@ -41,8 +48,58 @@ export function AppShell({ children }) {
       ? '编辑成绩'
       : (NAV_ITEMS.find((it) => it.key === page)?.full ?? '');
 
+  // 桌面端侧边栏高亮底块：基于目标项与 nav 的 getBoundingClientRect() 相对差值平滑纵向跟随
+  const sideNavRef = useRef(null);
+  const sideIndicatorRef = useRef(null);
+  const sideBtnRefs = useRef({});
+  const indicatorReadyRef = useRef(false);
+
+  const syncSideIndicator = useCallback(
+    (instant = false) => {
+      const navEl = sideNavRef.current;
+      const indEl = sideIndicatorRef.current;
+      const btnEl = sideBtnRefs.current[page];
+      if (!navEl || !indEl || !btnEl) return;
+
+      const navRect = navEl.getBoundingClientRect();
+      const btnRect = btnEl.getBoundingClientRect();
+      if (btnRect.height <= 0) return;
+
+      const top = btnRect.top - navRect.top;
+      const height = btnRect.height;
+      const useInstant = instant || !indicatorReadyRef.current || prefersReducedMotion();
+      const durMs = scaledMs(260, motionScale);
+
+      indEl.style.transition = useInstant
+        ? 'none'
+        : `transform ${durMs}ms cubic-bezier(0.22, 1, 0.36, 1), height ${durMs}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+      indEl.style.height = `${height.toFixed(2)}px`;
+      indEl.style.transform = `translate3d(0, ${top.toFixed(2)}px, 0)`;
+      indEl.style.opacity = '1';
+      indicatorReadyRef.current = true;
+    },
+    [page, motionScale],
+  );
+
+  useLayoutEffect(() => {
+    syncSideIndicator(false);
+  }, [syncSideIndicator, collapsed]);
+
+  useEffect(() => {
+    const navEl = sideNavRef.current;
+    if (!navEl) return undefined;
+    const onResize = () => syncSideIndicator(true);
+    const ro = new ResizeObserver(onResize);
+    ro.observe(navEl);
+    window.addEventListener('resize', onResize);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', onResize);
+    };
+  }, [syncSideIndicator]);
+
   return (
-    <div className="min-h-dvh bg-bg text-fg">
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-bg text-fg">
       {/* 桌面宽屏：左侧边栏 */}
       <aside
         className={`fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-line bg-surface px-3 py-5 transition-[width] md:flex ${
@@ -55,27 +112,29 @@ export function AppShell({ children }) {
         }}
       >
         <Logo compact={collapsed} />
-        <nav className="mt-8 flex flex-1 flex-col gap-1">
+        <nav ref={sideNavRef} className="relative mt-8 flex flex-1 flex-col gap-1">
+          <span
+            ref={sideIndicatorRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute left-0 right-0 top-0 rounded-xl bg-accent-soft opacity-0"
+          />
           {NAV_ITEMS.map((it) => {
             const active = page === it.key;
             return (
               <button
                 key={it.key}
+                ref={(el) => {
+                  if (el) sideBtnRefs.current[it.key] = el;
+                  else delete sideBtnRefs.current[it.key];
+                }}
                 type="button"
                 title={collapsed ? it.full : undefined}
-                onClick={() => navigate(it.key)}
-                className={`relative flex h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors ${
+                onClick={() => navigate(it.key, { source: 'click' })}
+                className={`relative z-10 flex h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors ${
                   active ? 'text-accent' : 'text-fg-2 hover:bg-muted hover:text-fg'
                 }`}
                 style={{ transitionDuration: `${scaledMs(150, motionScale)}ms` }}
               >
-                {active && (
-                  <motion.span
-                    layoutId="side-active"
-                    className="absolute inset-0 rounded-xl bg-accent-soft"
-                    transition={springTransition(motionScale, 0.3, 0.12)}
-                  />
-                )}
                 <it.icon size={18} className="relative shrink-0" />
                 {!collapsed && <span className="relative truncate">{it.full}</span>}
               </button>
@@ -95,7 +154,7 @@ export function AppShell({ children }) {
 
       {/* 手机竖屏：纯净单行紧凑顶栏（主「录入」操作已移至底部悬浮胶囊实色按钮） */}
       <header
-        className="sticky top-0 z-30 border-b border-line/70 bg-surface/85 backdrop-blur-md md:hidden"
+        className="z-30 shrink-0 border-b border-line/70 bg-surface/85 backdrop-blur-md md:hidden"
         style={{ paddingTop: 'max(0px, calc(env(safe-area-inset-top) - 6px))' }}
       >
         <div className="flex h-11 items-center justify-between gap-2 px-3.5">
@@ -116,7 +175,7 @@ export function AppShell({ children }) {
               variant="outline"
               size="sm"
               className="h-7 shrink-0 rounded-lg px-2.5 text-xs"
-              onClick={() => navigate('entry')}
+              onClick={() => navigate('entry', { source: 'click' })}
             >
               <Plus size={13} />
               新建
@@ -126,10 +185,9 @@ export function AppShell({ children }) {
       </header>
 
       <main
-        className={`transition-[padding] md:pb-10 ${collapsed ? 'md:pl-[72px]' : 'md:pl-60'}`}
+        className={`relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden transition-[padding] ${collapsed ? 'md:pl-[72px]' : 'md:pl-60'}`}
         style={{
           transitionDuration: shellDuration,
-          paddingBottom: 'calc(104px + env(safe-area-inset-bottom, 0px))',
         }}
       >
         {children}

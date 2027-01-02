@@ -76,7 +76,7 @@ export const useAppStore = create((set, get) => ({
   },
   setPageTransition: (pageTransition) => {
     if (!PAGE_TRANSITION_KEYS.includes(pageTransition)) return;
-    set((s) => ({ settings: { ...s.settings, pageTransition } }));
+    set((s) => ({ settings: { ...s.settings, pageTransition, pageTransitionV2: true } }));
     flushSave();
   },
   setDockMaterial: (dockMaterial) => {

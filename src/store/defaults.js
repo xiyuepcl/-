@@ -2,7 +2,7 @@
 export const SCHEMA_VERSION = 1;
 export const STORAGE_KEY = 'scoretrail:data:v1';
 export const APP_ID = 'ScoreTrail';
-export const APP_VERSION = '1.5';
+export const APP_VERSION = '1.6';
 
 export const EXAM_TYPES = [
   { key: 'major', label: '大考' },
@@ -58,15 +58,112 @@ export const MOBILE_FILTER_MODES = Object.freeze([
 export const MOBILE_FILTER_MODE_KEYS = MOBILE_FILTER_MODES.map((m) => m.key);
 
 export const PAGE_TRANSITIONS = Object.freeze([
-  { key: 'slide', label: '平滑滑动', durationMs: 310, desc: '类似手机桌面左右推屏，带轻微视差与淡出，自然顺手（默认）' },
-  { key: 'cover', label: '层叠翻页', durationMs: 320, desc: '原生卡片覆盖质感，前进滑入压顶、后退顶层滑出揭露底层' },
-  { key: 'flip', label: '3D 立体翻页', durationMs: 340, desc: '1200px 景深轴心微幅立体翻正，兼顾层次感与阅读清晰度' },
-  { key: 'zoom', label: '缩放淡入', durationMs: 300, desc: '轻盈景深缩放落位，前进收拢入场、后退反向浮出' },
-  { key: 'fade', label: '默认微动', durationMs: 280, desc: '保留原版柔和淡入淡出与极轻微上浮，干净克制' },
-  { key: 'none', label: '无动画', durationMs: 0, desc: '跳过过渡与离场层，零延迟极速直切页面' },
+  {
+    key: 'slide',
+    label: '平行滑动',
+    durationMs: 310,
+    minMs: 165,
+    desc: '移动端左右、桌面端上下紧贴同平面 1:1 同步推屏，零重叠、零视差、零缩放（默认）',
+  },
+  {
+    key: 'cover',
+    label: '视差层叠',
+    durationMs: 340,
+    minMs: 175,
+    desc: '顶层新页带柔和侧影滑入覆盖，底层旧页慢速退后 -28% 并轻微压暗，正反镜像',
+  },
+  {
+    key: 'card',
+    label: '景深卡片',
+    durationMs: 360,
+    minMs: 180,
+    desc: '底层旧页退缩至 0.90 缩放并渐显 16px 圆角与压暗，顶层新页带阴影完整滑入',
+  },
+  {
+    key: 'fade-up',
+    label: '上滑浮现',
+    durationMs: 300,
+    minMs: 165,
+    desc: '旧页向上轻退淡出，新页从下方 32px 轻盈托举浮现，层次清晰',
+  },
+  {
+    key: 'fade-down',
+    label: '下滑落入',
+    durationMs: 300,
+    minMs: 165,
+    desc: '旧页向下轻落淡出，新页从上方 -32px 柔和沉落归位',
+  },
+  {
+    key: 'zoom',
+    label: '纵深穿行',
+    durationMs: 340,
+    minMs: 225,
+    desc: 'Z 轴纵深穿梭：正向旧页放大散开、新页由深处放大归位，反向严格镜像退回',
+  },
+  {
+    key: 'fade-through',
+    label: '先出后进',
+    durationMs: 380,
+    minMs: 240,
+    desc: '前 35% 旧页原地纯淡出，后 65% 新页由 0.94 放大淡入，杜绝两页文字重叠发花',
+  },
+  {
+    key: 'blur',
+    label: '柔焦渐变',
+    durationMs: 340,
+    minMs: 225,
+    desc: '6px 柔焦景深虚化切换与轻微缩放落位，过渡结束立即清除滤镜保清晰',
+  },
+  {
+    key: 'fade',
+    label: '纯淡入淡出',
+    durationMs: 260,
+    minMs: 155,
+    desc: '零位移、零缩放，双页原地平滑交叉淡化，克制纯粹',
+  },
+  {
+    key: 'control-spring',
+    label: '灵动错峰',
+    durationMs: 360,
+    minMs: 245,
+    desc: '旧页轻快淡出后，新页前 8 个卡片自上而下错开 28ms 依次弹簧弹入',
+  },
+  {
+    key: 'flip',
+    label: '3D 立体翻页',
+    durationMs: 360,
+    minMs: 230,
+    desc: '1200px 景深轴心微幅立体翻正，兼顾空间层次感与阅读清晰度',
+  },
+  {
+    key: 'none',
+    label: '无动画',
+    durationMs: 0,
+    minMs: 0,
+    desc: '瞬间直切，跳过离场层与过渡动画，零延迟响应',
+  },
 ]);
 export const PAGE_TRANSITION_KEYS = PAGE_TRANSITIONS.map((t) => t.key);
 export const DEFAULT_PAGE_TRANSITION = 'slide';
+
+export const LEGACY_PAGE_TRANSITION_MAP = Object.freeze({
+  micro: 'fade-through',
+  default: 'fade-through',
+  'fade-micro': 'fade-through',
+});
+
+const PAGE_TRANSITION_MAP = Object.fromEntries(PAGE_TRANSITIONS.map((t) => [t.key, t]));
+
+/**
+ * 计算切页动效实际耗时：联动全局动画速度倍率，并按预设保留最低可见时长下限
+ * （增强 0.5x 下：平面位移类 155~180ms，空间/多阶段类 225~245ms）
+ */
+export function getPageTransitionDuration(key, motionScale = 1) {
+  const preset = PAGE_TRANSITION_MAP[key] ?? PAGE_TRANSITION_MAP[DEFAULT_PAGE_TRANSITION];
+  if (!preset || preset.key === 'none' || preset.durationMs <= 0) return 0;
+  const scaled = Math.round(preset.durationMs * motionScale);
+  return Math.max(preset.minMs ?? 155, scaled);
+}
 
 export const cloneDefaultSubjects = () => DEFAULT_SUBJECTS.map((s) => ({ ...s }));
 export const cloneDefaultSettings = () => ({
@@ -78,7 +175,8 @@ export const cloneDefaultSettings = () => ({
     dark: { bg: '', surface: '', text: '' },
   },
   animationSpeed: 'balanced', // 'elegant' | 'balanced' | 'enhanced'
-  pageTransition: DEFAULT_PAGE_TRANSITION, // 'slide' | 'cover' | 'flip' | 'zoom' | 'fade' | 'none'
+  pageTransition: DEFAULT_PAGE_TRANSITION,
+  pageTransitionV2: true,
   dockMaterial: 'liquid', // 'liquid' | 'blur' | 'translucent'
   mobileFilterDefault: 'collapsed', // 'collapsed' | 'expanded'
   rankMissingMode: 'skip', // 'skip' | 'carry'

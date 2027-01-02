@@ -8,6 +8,7 @@ import {
   DEFAULT_CHART_PREFS,
   DOCK_MATERIAL_KEYS,
   EXAM_TYPES,
+  LEGACY_PAGE_TRANSITION_MAP,
   MOBILE_FILTER_MODE_KEYS,
   PAGE_TRANSITION_KEYS,
 } from './defaults';
@@ -102,6 +103,19 @@ function normalizePaletteMode(raw) {
   };
 }
 
+function normalizePageTransition(s, fallback) {
+  const raw = s?.pageTransition;
+  // 旧版「默认微动」的 key 曾叫 'fade'，通过一次性标记 pageTransitionV2 将存量 'fade' 迁移为 'fade-through'，
+  // 用户此后新选的「纯淡入淡出 (fade)」因已带 pageTransitionV2: true 而保持 'fade'
+  if (raw === 'fade' && s?.pageTransitionV2 !== true) {
+    return 'fade-through';
+  }
+  if (typeof raw === 'string' && raw in LEGACY_PAGE_TRANSITION_MAP) {
+    return LEGACY_PAGE_TRANSITION_MAP[raw];
+  }
+  return PAGE_TRANSITION_KEYS.includes(raw) ? raw : fallback;
+}
+
 export function normalizeSettings(s) {
   const d = cloneDefaultSettings();
   if (!isObj(s)) return d;
@@ -131,7 +145,8 @@ export function normalizeSettings(s) {
     customAccent: normalizeHex(s.customAccent) || d.customAccent,
     customPalette,
     animationSpeed: ANIMATION_SPEED_KEYS.includes(s.animationSpeed) ? s.animationSpeed : d.animationSpeed,
-    pageTransition: PAGE_TRANSITION_KEYS.includes(s.pageTransition) ? s.pageTransition : d.pageTransition,
+    pageTransition: normalizePageTransition(s, d.pageTransition),
+    pageTransitionV2: true,
     dockMaterial: DOCK_MATERIAL_KEYS.includes(s.dockMaterial) ? s.dockMaterial : d.dockMaterial,
     mobileFilterDefault: MOBILE_FILTER_MODE_KEYS.includes(s.mobileFilterDefault) ? s.mobileFilterDefault : d.mobileFilterDefault,
     rankMissingMode: s.rankMissingMode === 'carry' ? 'carry' : 'skip',

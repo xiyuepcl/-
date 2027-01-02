@@ -28,6 +28,7 @@ export function LiquidDock() {
     setTabRef,
     pointerHandlers,
     handleTabClick,
+    displayPage,
     dockSize,
     activeSize,
     dropletMapUrl,
@@ -38,7 +39,7 @@ export function LiquidDock() {
     motionScale,
   });
 
-  const entryActive = page === 'entry';
+  const entryActive = displayPage === 'entry';
 
   const renderRegularButton = (it, variant) => {
     const isHighlight = variant === 'highlight';
@@ -62,7 +63,7 @@ export function LiquidDock() {
         ref={setTabRef(it.key)}
         type="button"
         role="tab"
-        aria-selected={page === it.key}
+        aria-selected={displayPage === it.key}
         onClick={(e) => handleTabClick(it.key, e)}
         className="flex h-full w-[66px] shrink-0 flex-col items-center justify-center gap-[2px] rounded-full text-[10.5px] font-medium text-fg/75 transition-colors hover:text-fg dark:text-fg/80"
       >

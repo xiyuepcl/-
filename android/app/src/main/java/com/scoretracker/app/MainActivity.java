@@ -20,6 +20,8 @@ public class MainActivity extends BridgeActivity {
 
         // 暴露桥接接口，让前端亮/暗/自定义主题实时同步系统栏图标颜色
         if (getBridge() != null && getBridge().getWebView() != null) {
+            // 关闭 WebView 原生边缘过滚拉伸光晕，避免与自定义横滑阻尼和独立滚动容器冲突
+            getBridge().getWebView().setOverScrollMode(View.OVER_SCROLL_NEVER);
             getBridge().getWebView().addJavascriptInterface(new Object() {
                 @JavascriptInterface
                 public void setAppearance(final boolean lightBars) {

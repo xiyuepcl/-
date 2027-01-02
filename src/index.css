@@ -61,7 +61,8 @@ html {
 html,
 body,
 #root {
-  min-height: 100%;
+  height: 100%;
+  overflow: hidden;
 }
 
 body {
@@ -113,6 +114,41 @@ body {
 input[type='date']::-webkit-calendar-picker-indicator {
   opacity: 0.55;
   cursor: pointer;
+}
+
+/* ==================== 纯 CSS grid-template-rows 折叠容器 ==================== */
+/* 固定 220ms 过渡，不受页面切换设为「无动画 / 0ms」影响；开启系统减少动态效果时自动关闭过渡 */
+.ui-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease,
+    visibility 0s linear 220ms;
+}
+
+.ui-collapse[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease,
+    visibility 0s linear 0s;
+}
+
+.ui-collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-collapse,
+  .ui-collapse[data-open='true'] {
+    transition: none;
+  }
 }
 
 /* ==================== 酷安「液态玻璃（Liquid Glass）」三层叠放悬浮 Dock 栏 ==================== */
@@ -311,37 +347,89 @@ input[type='date']::-webkit-calendar-picker-indicator {
     inset 0 1px 0.5px rgba(255, 255, 255, 0.28);
 }
 
-/* ==================== 多风格主页面切换动画 ==================== */
-/* 仅在过渡期间挂载，结束后立即卸载还原静态文档流，不包裹 fixed Dock，保护 sticky 定位 */
-.pt-viewport-active {
+/* ==================== 保活独立滚动舞台与多风格主页面切换动画（12 套预设） ==================== */
+/* 4 页各自独立纵向滚动容器，舞台严格裁切溢出并铺满不透明主题底色；空闲页不挂 transform/filter/will-change 保护 sticky */
+.pt-viewport {
   position: relative;
+  flex: 1 1 0%;
+  min-height: 0;
+  width: 100%;
+  min-width: 0;
   overflow: hidden;
-  min-height: calc(100dvh - 44px - 104px);
+  background-color: var(--bg);
 }
-@media (min-width: 768px) {
-  .pt-viewport-active {
-    min-height: calc(100dvh - 40px);
+
+@media (max-width: 767px) {
+  .pt-viewport {
+    touch-action: pan-y;
   }
+}
+
+.pt-viewport-active {
+  isolation: isolate;
 }
 
 .pt-viewport-flip {
   perspective: 1200px;
 }
 
-.pt-slot-enter,
-.pt-slot-exit {
-  background-color: var(--bg);
-  will-change: transform, opacity;
+.pt-viewport-card {
+  background-color: color-mix(in srgb, var(--bg) 82%, #000);
+}
+.dark .pt-viewport-card {
+  background-color: #050608;
 }
 
-.pt-slot-enter {
-  position: relative;
+.pt-pane {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   min-height: 100%;
+  background-color: var(--bg);
+  overflow: hidden;
 }
 
+.pt-pane-idle {
+  z-index: 1;
+  visibility: visible;
+}
+
+.pt-pane-hidden {
+  z-index: 0;
+  visibility: hidden;
+  pointer-events: none;
+  contain: layout paint style;
+}
+
+.pt-pane-scroll {
+  height: 100%;
+  width: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.pt-slot {
+  width: 100%;
+  min-width: 0;
+  background-color: var(--bg);
+}
+
+.pt-slot-enter,
 .pt-slot-exit {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 100%;
+  background-color: var(--bg);
+  will-change: transform, opacity;
+  visibility: visible;
+}
+
+.pt-slot-exit {
   overflow: hidden;
   pointer-events: none;
 }
@@ -361,13 +449,72 @@ input[type='date']::-webkit-calendar-picker-indicator {
   box-shadow: -16px 0 36px rgba(0, 0, 0, 0.52);
 }
 
+/* 底层微暗遮罩（用于 cover / card，零额外 DOM） */
+.pt-cover-dim-out::after,
+.pt-cover-dim-in::after,
+.pt-card-dim-out::after,
+.pt-card-dim-in::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #000;
+  pointer-events: none;
+  z-index: 30;
+}
+
+.pt-cover-dim-out::after {
+  animation: pt-cover-dim-out var(--pt-duration, 340ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-cover-dim-in::after {
+  animation: pt-cover-dim-in var(--pt-duration, 340ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-card-dim-out::after {
+  animation: pt-card-dim-out var(--pt-duration, 360ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-card-dim-in::after {
+  animation: pt-card-dim-in var(--pt-duration, 360ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pt-cover-dim-out {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.14;
+  }
+}
+@keyframes pt-cover-dim-in {
+  from {
+    opacity: 0.14;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes pt-card-dim-out {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.16;
+  }
+}
+@keyframes pt-card-dim-in {
+  from {
+    opacity: 0.16;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
 .pt-flip-face {
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
-  transform-origin: center center;
+  transform-origin: 50% 35dvh;
 }
 
-/* 1. 平滑滑动（slide） */
+/* 1. 平行滑动（slide）：双端自适应同平面 1:1 推屏（移动端横向，桌面端纵向），零重叠、零视差、零缩放 */
 .pt-slide-enter-fwd {
   animation: pt-slide-enter-fwd var(--pt-duration, 310ms) cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -381,6 +528,19 @@ input[type='date']::-webkit-calendar-picker-indicator {
   animation: pt-slide-exit-bwd var(--pt-duration, 310ms) cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.pt-slide-y-enter-fwd {
+  animation: pt-slide-y-enter-fwd var(--pt-duration, 310ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-slide-y-exit-fwd {
+  animation: pt-slide-y-exit-fwd var(--pt-duration, 310ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-slide-y-enter-bwd {
+  animation: pt-slide-y-enter-bwd var(--pt-duration, 310ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-slide-y-exit-bwd {
+  animation: pt-slide-y-exit-bwd var(--pt-duration, 310ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @keyframes pt-slide-enter-fwd {
   from {
     transform: translate3d(100%, 0, 0);
@@ -392,21 +552,17 @@ input[type='date']::-webkit-calendar-picker-indicator {
 @keyframes pt-slide-exit-fwd {
   from {
     transform: translate3d(0, 0, 0);
-    opacity: 1;
   }
   to {
-    transform: translate3d(-28%, 0, 0);
-    opacity: 0.72;
+    transform: translate3d(-100%, 0, 0);
   }
 }
 @keyframes pt-slide-enter-bwd {
   from {
-    transform: translate3d(-28%, 0, 0);
-    opacity: 0.72;
+    transform: translate3d(-100%, 0, 0);
   }
   to {
     transform: translate3d(0, 0, 0);
-    opacity: 1;
   }
 }
 @keyframes pt-slide-exit-bwd {
@@ -418,18 +574,51 @@ input[type='date']::-webkit-calendar-picker-indicator {
   }
 }
 
-/* 2. 层叠翻页（cover） */
+@keyframes pt-slide-y-enter-fwd {
+  from {
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes pt-slide-y-exit-fwd {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(0, -100%, 0);
+  }
+}
+@keyframes pt-slide-y-enter-bwd {
+  from {
+    transform: translate3d(0, -100%, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes pt-slide-y-exit-bwd {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 100%, 0);
+  }
+}
+
+/* 2. 视差层叠（cover）：顶层全幅滑入/滑出，底层慢速退后 -28% 并叠加微暗遮罩 */
 .pt-cover-enter-fwd {
-  animation: pt-cover-enter-fwd var(--pt-duration, 320ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pt-cover-enter-fwd var(--pt-duration, 340ms) cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .pt-cover-exit-fwd {
-  animation: pt-cover-exit-fwd var(--pt-duration, 320ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pt-cover-exit-fwd var(--pt-duration, 340ms) cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .pt-cover-enter-bwd {
-  animation: pt-cover-enter-bwd var(--pt-duration, 320ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pt-cover-enter-bwd var(--pt-duration, 340ms) cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .pt-cover-exit-bwd {
-  animation: pt-cover-exit-bwd var(--pt-duration, 320ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pt-cover-exit-bwd var(--pt-duration, 340ms) cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes pt-cover-enter-fwd {
@@ -442,22 +631,18 @@ input[type='date']::-webkit-calendar-picker-indicator {
 }
 @keyframes pt-cover-exit-fwd {
   from {
-    transform: scale(1);
-    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
   to {
-    transform: scale(0.95);
-    opacity: 0.68;
+    transform: translate3d(-28%, 0, 0);
   }
 }
 @keyframes pt-cover-enter-bwd {
   from {
-    transform: scale(0.95);
-    opacity: 0.68;
+    transform: translate3d(-28%, 0, 0);
   }
   to {
-    transform: scale(1);
-    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 @keyframes pt-cover-exit-bwd {
@@ -465,22 +650,317 @@ input[type='date']::-webkit-calendar-picker-indicator {
     transform: translate3d(0, 0, 0);
   }
   to {
-    transform: translate3d(100%, 0, 0);
+    transform: translate3d(calc(100% + 40px), 0, 0);
   }
 }
 
-/* 3. 3D 立体翻页（flip） */
+/* 3. 景深卡片（card）：底层退缩 0.90 + 16px 圆角 + 压暗；顶层带投影覆盖滑入/滑出 */
+.pt-card-enter-fwd {
+  animation: pt-card-enter-fwd var(--pt-duration, 360ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-card-exit-fwd {
+  transform-origin: 50% 35dvh;
+  overflow: hidden;
+  animation: pt-card-exit-fwd var(--pt-duration, 360ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-card-enter-bwd {
+  transform-origin: 50% 35dvh;
+  overflow: hidden;
+  animation: pt-card-enter-bwd var(--pt-duration, 360ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-card-exit-bwd {
+  animation: pt-card-exit-bwd var(--pt-duration, 360ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pt-card-enter-fwd {
+  from {
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes pt-card-exit-fwd {
+  from {
+    transform: scale(1);
+    border-radius: 0px;
+  }
+  to {
+    transform: scale(0.9);
+    border-radius: 16px;
+  }
+}
+@keyframes pt-card-enter-bwd {
+  from {
+    transform: scale(0.9);
+    border-radius: 16px;
+  }
+  to {
+    transform: scale(1);
+    border-radius: 0px;
+  }
+}
+@keyframes pt-card-exit-bwd {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(calc(100% + 40px), 0, 0);
+  }
+}
+
+/* 4. 上滑浮现（fade-up） */
+.pt-fade-up-enter {
+  animation: pt-fade-up-enter var(--pt-duration, 300ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-fade-up-exit {
+  animation: pt-fade-up-exit var(--pt-duration, 300ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pt-fade-up-enter {
+  from {
+    transform: translate3d(0, 32px, 0);
+    opacity: 0;
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+@keyframes pt-fade-up-exit {
+  from {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+  to {
+    transform: translate3d(0, -22px, 0);
+    opacity: 0;
+  }
+}
+
+/* 5. 下滑落入（fade-down） */
+.pt-fade-down-enter {
+  animation: pt-fade-down-enter var(--pt-duration, 300ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-fade-down-exit {
+  animation: pt-fade-down-exit var(--pt-duration, 300ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pt-fade-down-enter {
+  from {
+    transform: translate3d(0, -32px, 0);
+    opacity: 0;
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+@keyframes pt-fade-down-exit {
+  from {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+  to {
+    transform: translate3d(0, 22px, 0);
+    opacity: 0;
+  }
+}
+
+/* 6. 纵深穿行（zoom）：明确 Z 轴 0.88 ↔ 1 ↔ 1.08 穿梭，正反严格镜像 */
+.pt-zoom-enter-fwd {
+  transform-origin: 50% 35dvh;
+  animation: pt-zoom-enter-fwd var(--pt-duration, 340ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-zoom-exit-fwd {
+  transform-origin: 50% 35dvh;
+  animation: pt-zoom-exit-fwd var(--pt-duration, 340ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-zoom-enter-bwd {
+  transform-origin: 50% 35dvh;
+  animation: pt-zoom-enter-bwd var(--pt-duration, 340ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-zoom-exit-bwd {
+  transform-origin: 50% 35dvh;
+  animation: pt-zoom-exit-bwd var(--pt-duration, 340ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pt-zoom-exit-fwd {
+  from {
+    transform: scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.08);
+    opacity: 0;
+  }
+}
+@keyframes pt-zoom-enter-fwd {
+  from {
+    transform: scale(0.88);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes pt-zoom-exit-bwd {
+  from {
+    transform: scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: scale(0.88);
+    opacity: 0;
+  }
+}
+@keyframes pt-zoom-enter-bwd {
+  from {
+    transform: scale(1.08);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* 7. 先出后进（fade-through）：前 35% 旧页纯淡出，后 65% 新页 0.94 放大淡入 */
+.pt-fade-through-exit {
+  animation: pt-fade-through-exit var(--pt-duration, 380ms) ease-out both;
+}
+.pt-fade-through-enter {
+  transform-origin: 50% 35dvh;
+  animation: pt-fade-through-enter var(--pt-duration, 380ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pt-fade-through-exit {
+  0% {
+    opacity: 1;
+  }
+  35%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes pt-fade-through-enter {
+  0%,
+  35% {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* 8. 柔焦渐变（blur）：严格封顶 6px，结束立即卸载样式保清晰 */
+.pt-blur-enter,
+.pt-blur-exit {
+  will-change: transform, opacity, filter;
+  transform-origin: 50% 35dvh;
+}
+.pt-blur-enter {
+  animation: pt-blur-enter var(--pt-duration, 340ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pt-blur-exit {
+  animation: pt-blur-exit var(--pt-duration, 340ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pt-blur-exit {
+  from {
+    filter: blur(0px);
+    opacity: 1;
+  }
+  to {
+    filter: blur(6px);
+    opacity: 0;
+  }
+}
+@keyframes pt-blur-enter {
+  from {
+    filter: blur(6px);
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    filter: blur(0px);
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* 9. 纯淡入淡出（fade）：零位移、零缩放，原地平滑交叉淡化 */
+.pt-fade-enter {
+  animation: pt-fade-enter var(--pt-duration, 260ms) ease-out both;
+}
+.pt-fade-exit {
+  animation: pt-fade-exit var(--pt-duration, 260ms) ease-out both;
+}
+
+@keyframes pt-fade-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes pt-fade-exit {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* 10. 灵动错峰（control-spring）：旧页轻淡出后，新页卡片自上而下依次弹簧弹入 */
+.pt-cs-exit {
+  animation: pt-cs-exit var(--pt-cs-exit, 110ms) ease-out both;
+}
+.pt-cs-item {
+  will-change: transform, opacity;
+  animation: pt-cs-item-in var(--pt-duration, 360ms) cubic-bezier(0.22, 1.18, 0.36, 1) both;
+}
+.pt-cs-whole-enter {
+  animation: pt-cs-item-in var(--pt-duration, 360ms) cubic-bezier(0.22, 1.18, 0.36, 1)
+    var(--pt-cs-base-delay, 38ms) both;
+}
+
+@keyframes pt-cs-exit {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes pt-cs-item-in {
+  from {
+    transform: translate3d(0, 24px, 0) scale(0.95);
+    opacity: 0;
+  }
+  to {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+/* 11. 3D 立体翻页（flip）：完整保留原有效果 */
 .pt-flip-enter-fwd {
-  animation: pt-flip-enter-fwd var(--pt-duration, 340ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pt-flip-enter-fwd var(--pt-duration, 360ms) cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .pt-flip-exit-fwd {
-  animation: pt-flip-exit-fwd var(--pt-duration, 340ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pt-flip-exit-fwd var(--pt-duration, 360ms) cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .pt-flip-enter-bwd {
-  animation: pt-flip-enter-bwd var(--pt-duration, 340ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pt-flip-enter-bwd var(--pt-duration, 360ms) cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .pt-flip-exit-bwd {
-  animation: pt-flip-exit-bwd var(--pt-duration, 340ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pt-flip-exit-bwd var(--pt-duration, 360ms) cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes pt-flip-enter-fwd {
@@ -524,86 +1004,25 @@ input[type='date']::-webkit-calendar-picker-indicator {
   }
 }
 
-/* 4. 缩放淡入（zoom） */
-.pt-zoom-enter-fwd {
-  animation: pt-zoom-enter-fwd var(--pt-duration, 300ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+/* 12. 减弱动态效果（prefers-reduced-motion）：极轻柔 120ms 纯淡入淡出兜底 */
+.pt-reduced-enter {
+  animation: pt-fade-enter 120ms ease-out both;
 }
-.pt-zoom-exit-fwd {
-  animation: pt-zoom-exit-fwd var(--pt-duration, 300ms) cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.pt-zoom-enter-bwd {
-  animation: pt-zoom-enter-bwd var(--pt-duration, 300ms) cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.pt-zoom-exit-bwd {
-  animation: pt-zoom-exit-bwd var(--pt-duration, 300ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+.pt-reduced-exit {
+  animation: pt-fade-exit 120ms ease-out both;
 }
 
-@keyframes pt-zoom-enter-fwd {
-  from {
-    transform: scale(1.04);
-    opacity: 0;
+@media (prefers-reduced-motion: reduce) {
+  .pt-slot-enter,
+  .pt-slot-exit,
+  .pt-cs-item {
+    filter: none !important;
+    transform: none !important;
   }
-  to {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-@keyframes pt-zoom-exit-fwd {
-  from {
-    transform: scale(1);
-    opacity: 1;
-  }
-  to {
-    transform: scale(0.96);
-    opacity: 0;
-  }
-}
-@keyframes pt-zoom-enter-bwd {
-  from {
-    transform: scale(0.96);
-    opacity: 0;
-  }
-  to {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-@keyframes pt-zoom-exit-bwd {
-  from {
-    transform: scale(1);
-    opacity: 1;
-  }
-  to {
-    transform: scale(1.04);
-    opacity: 0;
-  }
-}
-
-/* 5. 默认微动（fade） */
-.pt-fade-enter {
-  animation: pt-fade-enter var(--pt-duration, 280ms) cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.pt-fade-exit {
-  animation: pt-fade-exit var(--pt-duration, 280ms) cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-@keyframes pt-fade-enter {
-  from {
-    transform: translate3d(0, 8px, 0);
-    opacity: 0;
-  }
-  to {
-    transform: translate3d(0, 0, 0);
-    opacity: 1;
-  }
-}
-@keyframes pt-fade-exit {
-  from {
-    transform: translate3d(0, 0, 0);
-    opacity: 1;
-  }
-  to {
-    transform: translate3d(0, -4px, 0);
-    opacity: 0;
+  .pt-cover-dim-out::after,
+  .pt-cover-dim-in::after,
+  .pt-card-dim-out::after,
+  .pt-card-dim-in::after {
+    display: none !important;
   }
 }

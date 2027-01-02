@@ -487,6 +487,7 @@ export default function DashboardPage() {
               onChange={(v) => setDash({ chartType: v })}
               options={CHART_TYPES}
               size={isDesktop ? 'sm' : 'xs'}
+              className="[&>button]:shrink-0"
             />
           </div>
           <ChartTools
@@ -702,7 +703,7 @@ export default function DashboardPage() {
               {summaryInfo.stats.count < 2 ? ' · 样本不足 2 个时标准差显示 --' : ''}
             </span>
             {isRank && settings.rankMissingMode === 'carry' && hasCarried && (
-              <span className="text-warning">虚拟沿用点未计入统计</span>
+              <span className="text-warning">沿用的排名不计入统计</span>
             )}
           </div>
         </div>

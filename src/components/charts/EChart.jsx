@@ -20,7 +20,9 @@ const EChart = forwardRef(function EChart({ option, className = '', replaceMerge
 
   useEffect(() => {
     const el = elRef.current;
-    const chart = echarts.init(el, null, { renderer: 'canvas' });
+    // 安卓高分屏无损优化：DPR 上限钳制 2x（像素与显存显著下降，肉眼画质无损失）
+    const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+    const chart = echarts.init(el, null, { renderer: 'canvas', devicePixelRatio: dpr });
     chartRef.current = chart;
 
     let lastW = el.clientWidth;
@@ -42,7 +44,7 @@ const EChart = forwardRef(function EChart({ option, className = '', replaceMerge
     ro.observe(el);
     const onOrientation = () => !chart.isDisposed() && chart.resize();
     window.addEventListener('orientationchange', onOrientation);
-    const onTransitionEnd = () => {
+    const syncChartSize = () => {
       if (chart.isDisposed()) return;
       const w = el.clientWidth;
       const h = el.clientHeight;
@@ -52,7 +54,9 @@ const EChart = forwardRef(function EChart({ option, className = '', replaceMerge
         chart.resize();
       }
     };
-    window.addEventListener('scoretrail:page-transition-end', onTransitionEnd);
+    const onPaneVisible = () => requestAnimationFrame(syncChartSize);
+    window.addEventListener('scoretrail:page-transition-end', syncChartSize);
+    window.addEventListener('scoretrail:pane-visible', onPaneVisible);
 
     let lastFire = { ts: 0, idx: -1 };
     const emitClick = (idx) => {
@@ -106,7 +110,8 @@ const EChart = forwardRef(function EChart({ option, className = '', replaceMerge
       cancelAnimationFrame(raf);
       ro.disconnect();
       window.removeEventListener('orientationchange', onOrientation);
-      window.removeEventListener('scoretrail:page-transition-end', onTransitionEnd);
+      window.removeEventListener('scoretrail:page-transition-end', syncChartSize);
+      window.removeEventListener('scoretrail:pane-visible', onPaneVisible);
       chart.off('click', onSeriesClick);
       zr.off('click', onClick);
       chart.dispose();

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { buildDropletDisplacementMap } from '../lib/dropletDisplacement';
+import { subscribeSwipeDock } from '../lib/swipeDockBridge';
+import { useUiStore } from '../store/uiStore';
 
 const REGULAR_KEYS = ['dashboard', 'records', 'settings'];
 const DOCK_KEYS = ['dashboard', 'records', 'entry', 'settings'];
@@ -61,16 +63,30 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
   const [dockSize, setDockSize] = useState({ w: 0, h: 0 });
   const [activeSize, setActiveSize] = useState({ w: 86, h: 60 });
   const [dropletMapUrl, setDropletMapUrl] = useState('');
+  const [swipePreviewPage, setSwipePreviewPage] = useState(null);
 
   const mapUrlRef = useRef('');
   const activeSizeRef = useRef({ w: 86, h: 60 });
   const mapDimsRef = useRef({ w: 0, h: 0 });
+
+  // 页面横滑期间接管水滴位置、宽度与轻盈亮环（零 React 逐帧重渲染，关闭 SVG 折射保 60fps）
+  const swipeOverrideRef = useRef({
+    active: false,
+    measured: false,
+    x: 0,
+    width: 66,
+    height: 46,
+    entryBlend: 0,
+    glow: 0,
+    previewKey: null,
+  });
 
   // 动态测算的轨道几何信息（由 ResizeObserver 与 useLayoutEffect 实时更新）
   const layoutRef = useRef({
     dockW: 0,
     dockH: 58,
     centers: {},
+    slots: {},
     minX: 0,
     maxX: 0,
     restW: 66,
@@ -151,6 +167,75 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
     if (!layout.ready || layout.dockW <= 0 || layout.dockH <= 0) return;
 
     const p = physicsRef.current;
+    const sw = swipeOverrideRef.current;
+
+    if (sw.active) {
+      // 横滑轻盈亮环跟手模式：1:1 插值位置与宽度，微膨并亮起轮廓，关闭 SVG 弧面折射保 60fps
+      const entryBlend = clamp(sw.entryBlend, 0, 1);
+      const glow = clamp(sw.glow, 0, 1);
+      const curW = sw.width;
+      const curH = sw.height;
+      const curLeft = sw.x - curW / 2;
+      const curTop = (layout.dockH - curH) / 2;
+      const entryFade = clamp(glow / 0.12, 0, 1);
+      const dropletOpacity = 1 - entryBlend * (1 - entryFade);
+
+      if (shellRef.current) {
+        shellRef.current.style.transform = `scale(${(1 + glow * 0.012).toFixed(4)})`;
+      }
+      if (dropletRef.current) {
+        dropletRef.current.style.width = `${curW.toFixed(2)}px`;
+        dropletRef.current.style.height = `${curH.toFixed(2)}px`;
+        dropletRef.current.style.transform = `translate3d(${curLeft.toFixed(2)}px, ${curTop.toFixed(2)}px, 0)`;
+        dropletRef.current.style.opacity = dropletOpacity.toFixed(3);
+      }
+      if (restBgRef.current) {
+        restBgRef.current.style.opacity = ((1 - glow) * (1 - entryBlend)).toFixed(3);
+      }
+      if (activeBgRef.current) {
+        activeBgRef.current.style.opacity = (glow * 0.88).toFixed(3);
+      }
+      if (rimRef.current) {
+        rimRef.current.style.opacity = (glow * 0.92).toFixed(3);
+      }
+      if (entryRef.current) {
+        entryRef.current.style.transform = '';
+      }
+      if (entryCloneRef.current) {
+        entryCloneRef.current.style.transform = '';
+      }
+      if (cloneRef.current) {
+        cloneRef.current.style.transform = `translate3d(${(-curLeft).toFixed(2)}px, ${(-curTop).toFixed(2)}px, 0)`;
+      }
+      if (magnifyRef.current) {
+        magnifyRef.current.style.transform = `scale(${(1 + glow * 0.035).toFixed(4)})`;
+      }
+      if (feDispRef.current) {
+        feDispRef.current.setAttribute('scale', '0');
+      }
+      if (refractRef.current) {
+        refractRef.current.style.filter = 'none';
+      }
+      if (baseContentRef.current) {
+        if (dropletOpacity >= 0.99 && layout.dockW > 0 && layout.dockH > 0) {
+          const cx0 = sw.x - curW / 2;
+          const cy0 = layout.dockH / 2 - curH / 2;
+          const r = Math.min(curW, curH) / 2;
+          const outerX0 = -24;
+          const outerY0 = -24;
+          const outerX1 = layout.dockW + 24;
+          const outerY1 = layout.dockH + 24;
+          const rightArcX = cx0 + curW - r;
+          const leftArcX = cx0 + r;
+          const botY = cy0 + curH;
+          baseContentRef.current.style.clipPath = `path(evenodd, "M ${outerX0} ${outerY0} H ${outerX1} V ${outerY1} H ${outerX0} Z M ${leftArcX.toFixed(2)} ${cy0.toFixed(2)} H ${rightArcX.toFixed(2)} A ${r.toFixed(2)} ${r.toFixed(2)} 0 0 1 ${rightArcX.toFixed(2)} ${botY.toFixed(2)} H ${leftArcX.toFixed(2)} A ${r.toFixed(2)} ${r.toFixed(2)} 0 0 1 ${leftArcX.toFixed(2)} ${cy0.toFixed(2)} Z")`;
+        } else {
+          baseContentRef.current.style.clipPath = 'none';
+        }
+      }
+      return;
+    }
+
     const expandRaw = clamp(p.expand, 0, 1.06);
     const pUnit = clamp(p.expand, 0, 1);
     const entryBlend = clamp(p.entryBlend, 0, 1);
@@ -403,6 +488,7 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
       if (dockW < 24 || dockH < 24) return;
 
       const centers = {};
+      const slots = {};
       const widths = [];
       let minX = Infinity;
       let maxX = -Infinity;
@@ -412,8 +498,10 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
         if (!el) continue;
         const r = el.getBoundingClientRect();
         if (r.width <= 0) continue;
-        const cx = r.left - navRect.left + r.width / 2;
+        const left = r.left - navRect.left;
+        const cx = left + r.width / 2;
         centers[key] = cx;
+        slots[key] = { left, width: r.width, height: r.height, center: cx };
         widths.push(r.width);
       }
 
@@ -425,11 +513,14 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
       const entryEl = entryRef.current;
       if (entryEl) {
         const r = entryEl.getBoundingClientRect();
-        if (r.width > 0) {
-          centers.entry = r.left - navRect.left + r.width / 2;
-        }
         entryW = entryEl.offsetWidth || r.width || 54;
         entryH = entryEl.offsetHeight || r.height || 40;
+        if (r.width > 0) {
+          const left = r.left - navRect.left;
+          const cx = left + r.width / 2;
+          centers.entry = cx;
+          slots.entry = { left, width: entryW, height: entryH, center: cx };
+        }
       }
 
       for (const key of DOCK_KEYS) {
@@ -449,6 +540,7 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
         dockW,
         dockH,
         centers,
+        slots,
         minX,
         maxX,
         restW,
@@ -546,12 +638,127 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
     applyDom();
   }, [material, applyDom]);
 
+  // 订阅页面横滑实时状态：1:1 插值水滴位置与宽度，轻盈亮环跟手，松手交还弹簧弹性落位
+  useEffect(() => {
+    return subscribeSwipeDock((swState) => {
+      const sw = swipeOverrideRef.current;
+      const p = physicsRef.current;
+
+      if (swState.phase === 'drag') {
+        if (!sw.measured) {
+          measureAndSync(false);
+          clearPulse();
+          if (p.rafId) {
+            cancelAnimationFrame(p.rafId);
+            p.rafId = 0;
+          }
+          sw.measured = true;
+        }
+
+        const layout = layoutRef.current;
+        if (!layout.ready) return;
+        const fromSlot = layout.slots[swState.fromKey];
+        const toSlot = layout.slots[swState.toKey] ?? fromSlot;
+        if (!fromSlot || !toSlot) return;
+
+        sw.active = true;
+        const absP = clamp(Math.abs(swState.progress || 0), 0, 1);
+
+        if (swState.edgeDampedRatio) {
+          // 首尾页阻尼拉动：严格钳制在 Dock 内边距边界内做极轻微同向微移
+          const nudge = clamp(-swState.edgeDampedRatio * EDGE_MAX_OFFSET, -EDGE_MAX_OFFSET, EDGE_MAX_OFFSET);
+          sw.x = clamp(fromSlot.center + nudge, layout.minX - EDGE_MAX_OFFSET, layout.maxX + EDGE_MAX_OFFSET);
+          sw.width = swState.fromKey === 'entry' ? layout.entryW : layout.restW;
+          sw.height = swState.fromKey === 'entry' ? layout.entryH : layout.restH;
+          sw.entryBlend = swState.fromKey === 'entry' ? 1 : 0;
+          sw.glow = Math.min(Math.abs(swState.edgeDampedRatio) * 0.35, 0.35);
+          if (sw.previewKey !== null) {
+            sw.previewKey = null;
+            setSwipePreviewPage(null);
+          }
+        } else {
+          // 正常翻页：依据 getBoundingClientRect() 实测按钮中心与宽度线性插值
+          const fromRestW = swState.fromKey === 'entry' ? layout.entryW : fromSlot.width;
+          const toRestW = swState.toKey === 'entry' ? layout.entryW : toSlot.width;
+          const fromRestH = swState.fromKey === 'entry' ? layout.entryH : layout.restH;
+          const toRestH = swState.toKey === 'entry' ? layout.entryH : layout.restH;
+          const fromEntry = swState.fromKey === 'entry' ? 1 : 0;
+          const toEntry = swState.toKey === 'entry' ? 1 : 0;
+
+          // 按进度轻盈微膨（中间最饱满，两端无缝回归按钮尺寸）
+          const glow = Math.sin(absP * Math.PI);
+          const puff = glow * 0.5 + absP * 0.15;
+          sw.x = fromSlot.center + (toSlot.center - fromSlot.center) * absP;
+          sw.width = fromRestW + (toRestW - fromRestW) * absP + puff * 8;
+          sw.height = fromRestH + (toRestH - fromRestH) * absP + puff * 4;
+          sw.entryBlend = fromEntry + (toEntry - fromEntry) * absP;
+          sw.glow = Math.max(glow * 0.85, absP > 0.02 ? 0.25 : 0);
+
+          const nextPreview = absP > 0.5 ? swState.toKey : swState.fromKey;
+          if (sw.previewKey !== nextPreview) {
+            sw.previewKey = nextPreview;
+            setSwipePreviewPage(nextPreview);
+          }
+        }
+
+        applyDom();
+        return;
+      }
+
+      if (swState.phase === 'settle') {
+        const layout = layoutRef.current;
+        const wasActive = sw.active;
+        const lastX = sw.x;
+        const lastEntryBlend = sw.entryBlend;
+        const lastGlow = sw.glow;
+
+        sw.active = false;
+        sw.measured = false;
+        sw.previewKey = null;
+
+        // 提前同步 prevPageRef，防止后续 navigate(targetKey, { source: 'swipe' }) 触发二次脉冲
+        const targetKey = swState.targetKey;
+        if (DOCK_KEY_SET.has(targetKey)) {
+          prevPageRef.current = targetKey;
+        }
+        // 已确认切页时保留目标高亮直至 page 状态真正落位，避免收尾 180~260ms 内回闪
+        setSwipePreviewPage(swState.committed ? targetKey : null);
+
+        if (wasActive && layout.ready && layout.centers[targetKey] != null) {
+          const toEntry = targetKey === 'entry';
+          p.x = lastX;
+          p.vx = 0;
+          p.expand = clamp(lastGlow * 0.5, 0, 0.55);
+          p.vExpand = 0;
+          p.entryBlend = lastEntryBlend;
+          p.vEntryBlend = 0;
+          p.targetX = layout.centers[targetKey];
+          p.targetExpand = 0;
+          p.targetEntryBlend = toEntry ? 1 : 0;
+          p.entryMergePending = Boolean(toEntry && swState.committed);
+          startLoop();
+        }
+        return;
+      }
+
+      // phase === 'idle'
+      if (sw.active || sw.measured || sw.previewKey !== null) {
+        sw.active = false;
+        sw.measured = false;
+        sw.previewKey = null;
+        setSwipePreviewPage(null);
+        applyDom();
+      }
+    });
+  }, [measureAndSync, clearPulse, applyDom, startLoop]);
+
   // 外部路由变化（例如安卓物理返回键、页内直达链接）同步液滴位置与脉冲
   useLayoutEffect(() => {
+    setSwipePreviewPage((prev) => (prev !== null ? null : prev));
     const prevPage = prevPageRef.current;
     prevPageRef.current = page;
     if (prevPage === page) return;
-    if (pointerRef.current.active) return;
+    if (pointerRef.current.active || swipeOverrideRef.current.active) return;
 
     const layout = layoutRef.current;
     const p = physicsRef.current;
@@ -593,6 +800,7 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
   const onPointerDown = useCallback(
     (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (useUiStore.getState().transitionLock === 'swipe' || swipeOverrideRef.current.active) return;
       const navEl = navRef.current;
       if (!navEl) return;
 
@@ -708,7 +916,7 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
         p.entryMergePending = toEntry;
         if (nearestKey !== curPage) {
           prevPageRef.current = nearestKey;
-          navigate(nearestKey);
+          navigate(nearestKey, { source: 'click' });
         }
         startLoop();
         return;
@@ -735,7 +943,7 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
           p.targetEntryBlend = toEntry ? 1 : 0;
           p.entryMergePending = toEntry;
           prevPageRef.current = startKey;
-          navigate(startKey);
+          navigate(startKey, { source: 'click' });
           const elapsed = performance.now() - pulseStartTs;
           schedulePulseEnd(elapsed);
           startLoop();
@@ -752,6 +960,7 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
   const handleTabClick = useCallback(
     (key, e) => {
       if (pointerRef.current.ignoreNextClick) return;
+      if (useUiStore.getState().transitionLock === 'swipe' || swipeOverrideRef.current.active) return;
       if (e && e.detail !== 0) return;
       if (key === pageRef.current) return;
       const layout = layoutRef.current;
@@ -766,7 +975,7 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
         schedulePulseEnd(0);
       }
       prevPageRef.current = key;
-      navigate(key);
+      navigate(key, { source: 'click' });
     },
     [navigate, startLoop, schedulePulseEnd],
   );
@@ -805,6 +1014,7 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
       onPointerCancel,
     },
     handleTabClick,
+    displayPage: swipePreviewPage ?? page,
     dockSize,
     activeSize,
     dropletMapUrl,

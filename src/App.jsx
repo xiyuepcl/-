@@ -23,16 +23,13 @@ const PAGES = {
 
 function AppContent() {
   const page = useUiStore((s) => s.page);
-  const editingExamId = useUiStore((s) => s.editingExamId);
   const pageTransition = useAppStore((s) => s.settings.pageTransition) || 'slide';
-  const pageKey = page === 'entry' ? `entry:${editingExamId ?? 'new'}` : page;
   const motionScale = useMotionScale();
 
   return (
     <AppShell>
       <PageTransitionViewport
         page={page}
-        pageKey={pageKey}
         pages={PAGES}
         transitionType={pageTransition}
         motionScale={motionScale}

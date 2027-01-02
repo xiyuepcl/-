@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronDown, Plus, RotateCcw, StickyNote, Trash2 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
@@ -95,6 +95,72 @@ export default function EntryPage() {
   const [nameTouched, setNameTouched] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [aiFilled, setAiFilled] = useState({});
+
+  // 保活模式：切换「新建 ↔ 编辑」时暂存未提交新建草稿，横滑切走/半途拉出弹回绝不丢稿
+  const newDraftCacheRef = useRef(null);
+  const prevEditingIdRef = useRef(editingExamId ?? null);
+  const draftStateRef = useRef(null);
+  draftStateRef.current = { draft, noteOpen, editingFullIds, aiFilled };
+
+  useEffect(() => {
+    const prevId = prevEditingIdRef.current;
+    const nextId = editingExamId ?? null;
+    if (prevId === nextId) return;
+    prevEditingIdRef.current = nextId;
+
+    // 离开新建模式时缓存未提交的新建草稿
+    if (prevId === null && nextId !== null) {
+      newDraftCacheRef.current = draftStateRef.current;
+    }
+
+    if (nextId === null) {
+      const cached = newDraftCacheRef.current;
+      if (cached) {
+        setDraft(cached.draft);
+        setNoteOpen(cached.noteOpen);
+        setEditingFullIds(cached.editingFullIds);
+        setAiFilled(cached.aiFilled);
+      } else {
+        setDraft(buildInitialDraft(null, subjects));
+        setNoteOpen(false);
+        setEditingFullIds({});
+        setAiFilled({});
+      }
+    } else {
+      const targetExam = exams.find((e) => e.id === nextId) ?? null;
+      setDraft(buildInitialDraft(targetExam, subjects));
+      setNoteOpen(Boolean(targetExam?.note?.trim()));
+      setEditingFullIds({});
+      setAiFilled({});
+    }
+
+    setSubmitted(false);
+    setNameTouched(false);
+    setConfirmDeleteOpen(false);
+
+    const scroller = document.querySelector('[data-pane-scroll="entry"]');
+    if (scroller) scroller.scrollTop = 0;
+  }, [editingExamId, exams, subjects]);
+
+  // 用户在设置页新增科目时非破坏性补齐缺失键，保留已填草稿内容
+  useEffect(() => {
+    setDraft((prev) => {
+      let changed = false;
+      const nextFullMarks = { ...prev.fullMarks };
+      const nextScores = { ...prev.scores };
+      for (const s of subjects) {
+        if (nextFullMarks[s.id] === undefined) {
+          nextFullMarks[s.id] = numToStr(s.fullMark);
+          changed = true;
+        }
+        if (!nextScores[s.id]) {
+          nextScores[s.id] = { raw: '', scaled: '', classRank: '', gradeRank: '' };
+          changed = true;
+        }
+      }
+      return changed ? { ...prev, fullMarks: nextFullMarks, scores: nextScores } : prev;
+    });
+  }, [subjects]);
 
   const clearAiMark = useCallback((key) => {
     setAiFilled((prev) => {
@@ -312,7 +378,20 @@ export default function EntryPage() {
 
     upsertExam(payload);
     toast(isEditing ? '已更新考试成绩' : '已保存新考试成绩');
-    navigate(isEditing ? 'records' : 'dashboard');
+    if (isEditing) {
+      navigate('records', { source: 'click' });
+    } else {
+      newDraftCacheRef.current = null;
+      setDraft(buildInitialDraft(null, subjects));
+      setNoteOpen(false);
+      setEditingFullIds({});
+      setAiFilled({});
+      setSubmitted(false);
+      setNameTouched(false);
+      const scroller = document.querySelector('[data-pane-scroll="entry"]');
+      if (scroller) scroller.scrollTop = 0;
+      navigate('dashboard', { source: 'click' });
+    }
   };
 
   const handleDelete = () => {
@@ -320,7 +399,7 @@ export default function EntryPage() {
     deleteExam(existingExam.id);
     setConfirmDeleteOpen(false);
     toast('已删除考试记录');
-    navigate('records');
+    navigate('records', { source: 'click' });
   };
 
   const { comp, errors } = validation;

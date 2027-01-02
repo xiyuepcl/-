@@ -28,12 +28,28 @@ export const useUiStore = create((set, get) => ({
   page: 'dashboard',
   editingExamId: null,
   settingsSection: null,
+  navSource: 'click', // 'click' | 'swipe' | 'programmatic'
+  navSeq: 0,
+  transitionLock: null, // null | 'click' | 'swipe'
   sidebarCollapsed: readCollapsed(),
   dash: { ...DEFAULT_DASH },
   toasts: [],
 
-  navigate: (page, opts = {}) =>
-    set({ page, editingExamId: opts.editingExamId ?? null, settingsSection: opts.section ?? null }),
+  navigate: (page, opts = {}) => {
+    const source = opts.source ?? 'click';
+    const curr = get();
+    // 互斥保护：横滑拖拽及收尾期禁止点击/程序切页抢占状态
+    if (curr.transitionLock === 'swipe' && source !== 'swipe') return false;
+    set({
+      page,
+      editingExamId: opts.editingExamId ?? null,
+      settingsSection: opts.section ?? null,
+      navSource: source,
+      navSeq: curr.navSeq + 1,
+    });
+    return true;
+  },
+  setTransitionLock: (lock) => set({ transitionLock: lock }),
   clearSettingsSection: () => set({ settingsSection: null }),
   toggleSidebar: () => {
     const v = !get().sidebarCollapsed;

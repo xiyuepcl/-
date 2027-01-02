@@ -19,3 +19,8 @@ export function popOverlayCloser() {
   entry.close();
   return true;
 }
+
+/** 当前是否有弹窗、抽屉或气泡浮层处于打开状态 */
+export function hasOpenOverlay() {
+  return stack.length > 0;
+}
