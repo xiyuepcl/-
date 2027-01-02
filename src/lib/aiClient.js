@@ -172,13 +172,33 @@ export async function testAiConnection({ baseUrl, model, apiKey }) {
 }
 
 /** 动态组装 System Prompt（显式包含英文 JSON，满足 DeepSeek/OpenAI response_format 校验） */
-export function buildExamParserSystemPrompt(subjects, today = todayStr()) {
+export function buildExamParserSystemPrompt(subjects, today = todayStr(), { autoAddSubjects = false } = {}) {
   const subjectLines = subjects
     .map(
       (s) =>
         `- id: "${s.id}", name: "${s.name}", defaultFullMark: ${s.fullMark}, scaled: ${s.scaled ? 'true（赋分制）' : 'false（非赋分制）'}`,
     )
     .join('\n');
+
+  const newSubjectsSchema = autoAddSubjects
+    ? `,
+  "newSubjects": [
+    {
+      "name": string, // e.g. "地理", "政治", "历史" — ONLY real academic subjects NOT in the current subject list
+      "defaultFullMark": number, // infer from text or standard convention (语文/数学/英语 150, others 100)
+      "scaled": boolean, // true if raw & scaled scores appear or 赋分 is mentioned for this subject, else false
+      "rawScore": number | null,
+      "scaledScore": number | null,
+      "classRank": number | null,
+      "gradeRank": number | null,
+      "fullMark": number | null // only if this exam states a custom full mark different from defaultFullMark
+    }
+  ]`
+    : '';
+
+  const newSubjectRule = autoAddSubjects
+    ? `11. If the input text mentions real school subjects that are NOT in the current subject list (e.g. 地理, 政治, 历史, 技术, 信息, 通用), put them in "newSubjects" instead of dropping them. NEVER put totals/aggregates (like 总分, 合计, 全科, 平均分) into "newSubjects". If no missing subjects appear, return "newSubjects": [].`
+    : `11. Do NOT invent or include subjects outside the current subject list.`;
 
   return `You are an exam score parser for a Chinese student grade tracker.
 You MUST output a single valid JSON object only, with no markdown fences and no extra commentary.
@@ -206,7 +226,7 @@ Output JSON schema:
       "fullMark": number | null
     }
   },
-  "note": string | null
+  "note": string | null${newSubjectsSchema}
 }
 
 Strict rules:
@@ -224,7 +244,8 @@ Strict rules:
 7. "date" MUST be strictly "YYYY-MM-DD". If the text does not mention any date, set "date" to "${today}".
 8. Extract concise post-exam reflections or mistake summaries into "note" if present; otherwise null.
 9. Never invent or guess numbers. Any field not mentioned MUST be null.
-10. Respond with pure JSON only.`;
+10. Respond with pure JSON only.
+${newSubjectRule}`;
 }
 
 /** 剥离思维链标签与 Markdown 代码块围栏，容错提取最外层 JSON 对象 */
@@ -307,10 +328,64 @@ function normalizeAiDate(rawDate, fallback) {
   return isValidDateStr(candidate) ? candidate : fallback;
 }
 
+const INVALID_NEW_SUBJECT_RE =
+  /^(总分|总成绩|合计|小计|全科|均分|平均分|总排名|年级总|班级总|total|sum|overall|all|subj_)/i;
+const MAJOR_150_SUBJECT_RE = /^(语文|数学|英语|外语|日语|俄语|法语|德语|西班牙语)$/;
+
+function isValidNewSubjectName(rawName) {
+  const name = String(rawName ?? '').trim().slice(0, 20);
+  if (!name) return '';
+  if (/^\d+$/.test(name)) return '';
+  if (INVALID_NEW_SUBJECT_RE.test(name)) return '';
+  return name;
+}
+
+function inferSubjectFullMark(name, rawFullMark, rawVal, scaledVal) {
+  const fm = toFiniteNumber(rawFullMark);
+  let fullMark = fm !== null && fm > 0 ? fm : MAJOR_150_SUBJECT_RE.test(name) ? 150 : 100;
+  const maxScore = Math.max(rawVal ?? 0, scaledVal ?? 0);
+  if (maxScore > fullMark) {
+    fullMark = maxScore <= 150 ? 150 : Math.ceil(maxScore / 10) * 10;
+  }
+  return fullMark;
+}
+
+function buildScorePatchForSubject(item, isScaled) {
+  const rawVal = toFiniteNumber(item?.rawScore ?? item?.raw);
+  const scaledVal = toFiniteNumber(item?.scaledScore ?? item?.scaled);
+  const crVal = toFiniteNumber(item?.classRank);
+  const grVal = toFiniteNumber(item?.gradeRank);
+  const fmVal = toFiniteNumber(item?.fullMark);
+
+  const patch = {};
+  if (isScaled) {
+    if (rawVal !== null) patch.raw = rawVal;
+    if (scaledVal !== null) patch.scaled = scaledVal;
+  } else {
+    const val = rawVal !== null ? rawVal : scaledVal;
+    if (val !== null) patch.raw = val;
+  }
+  if (crVal !== null) patch.classRank = crVal;
+  if (grVal !== null) patch.gradeRank = grVal;
+
+  return {
+    patch,
+    rawVal,
+    scaledVal,
+    fmVal: fmVal !== null && fmVal > 0 ? fmVal : null,
+  };
+}
+
 /** 将模型 JSON 输出安全映射为 EntryPage 表单草稿补丁（仅包含实际提取到的字段） */
-export function mapAiResultToDraft(parsed, subjects, today = todayStr()) {
+export function mapAiResultToDraft(
+  parsed,
+  subjects,
+  today = todayStr(),
+  { autoAddSubjects = false } = {},
+) {
   const draftPatch = {};
   const filledKeys = [];
+  const pendingNewSubjects = [];
 
   if (typeof parsed?.name === 'string' && parsed.name.trim()) {
     draftPatch.name = parsed.name.trim().slice(0, 60);
@@ -343,50 +418,94 @@ export function mapAiResultToDraft(parsed, subjects, today = todayStr()) {
   const rawScoresObj = parsed?.scores && typeof parsed.scores === 'object' ? parsed.scores : {};
   const scoresPatch = {};
   const fullMarksPatch = {};
+  const matchedScoreKeys = new Set();
+  const subjectByName = new Map(subjects.map((s) => [s.name.trim(), s]));
+
+  const applyToExisting = (s, item) => {
+    if (!item || typeof item !== 'object') return;
+    const { patch, fmVal } = buildScorePatchForSubject(item, s.scaled);
+    if (Object.keys(patch).length > 0) {
+      scoresPatch[s.id] = { ...(scoresPatch[s.id] ?? {}), ...patch };
+      for (const field of Object.keys(patch)) {
+        const k = `score.${s.id}.${field}`;
+        if (!filledKeys.includes(k)) filledKeys.push(k);
+      }
+    }
+    if (fmVal !== null) {
+      fullMarksPatch[s.id] = fmVal;
+      const k = `fm.${s.id}`;
+      if (!filledKeys.includes(k)) filledKeys.push(k);
+    }
+  };
 
   for (const s of subjects) {
     // 优先按固定 id 匹配，模型偶发使用中文名时自动兜底
-    const item = rawScoresObj[s.id] ?? rawScoresObj[s.name];
-    if (!item || typeof item !== 'object') continue;
+    let item = null;
+    if (rawScoresObj[s.id] && typeof rawScoresObj[s.id] === 'object') {
+      item = rawScoresObj[s.id];
+      matchedScoreKeys.add(s.id);
+    } else if (rawScoresObj[s.name] && typeof rawScoresObj[s.name] === 'object') {
+      item = rawScoresObj[s.name];
+      matchedScoreKeys.add(s.name);
+    }
+    if (item) applyToExisting(s, item);
+  }
 
-    const rawVal = toFiniteNumber(item.rawScore ?? item.raw);
-    const scaledVal = toFiniteNumber(item.scaledScore ?? item.scaled);
-    const crVal = toFiniteNumber(item.classRank);
-    const grVal = toFiniteNumber(item.gradeRank);
-    const fmVal = toFiniteNumber(item.fullMark);
+  if (autoAddSubjects) {
+    const newByName = new Map();
+    const pushCandidate = (rawName, item) => {
+      if (!item || typeof item !== 'object') return;
+      const name = isValidNewSubjectName(rawName);
+      if (!name) return;
 
-    const patch = {};
-    if (s.scaled) {
-      if (rawVal !== null) {
-        patch.raw = rawVal;
-        filledKeys.push(`score.${s.id}.raw`);
+      // 若模型误将已有科目放进 newSubjects，直接归并回已有科目
+      const existing = subjectByName.get(name);
+      if (existing) {
+        applyToExisting(existing, item);
+        return;
       }
-      if (scaledVal !== null) {
-        patch.scaled = scaledVal;
-        filledKeys.push(`score.${s.id}.scaled`);
+
+      const rawVal = toFiniteNumber(item.rawScore ?? item.raw);
+      const scaledVal = toFiniteNumber(item.scaledScore ?? item.scaled);
+      const inferredScaled = Boolean(
+        item.scaled === true || (scaledVal !== null && rawVal !== null) || item.scaledScore != null,
+      );
+      const { patch, fmVal } = buildScorePatchForSubject(item, inferredScaled);
+      const hasScore = Object.keys(patch).length > 0;
+      if (!hasScore) return;
+
+      const fullMark = inferSubjectFullMark(name, item.defaultFullMark ?? fmVal, rawVal, scaledVal);
+      if (newByName.has(name)) {
+        const prev = newByName.get(name);
+        prev.scaled = prev.scaled || inferredScaled;
+        prev.fullMark = Math.max(prev.fullMark, fullMark);
+        prev.scorePatch = { ...prev.scorePatch, ...patch };
+        if (fmVal !== null) prev.examFullMark = fmVal;
+      } else {
+        newByName.set(name, {
+          name,
+          fullMark,
+          scaled: inferredScaled,
+          scorePatch: patch,
+          examFullMark: fmVal,
+        });
       }
-    } else {
-      const val = rawVal !== null ? rawVal : scaledVal;
-      if (val !== null) {
-        patch.raw = val;
-        filledKeys.push(`score.${s.id}.raw`);
+    };
+
+    if (Array.isArray(parsed?.newSubjects)) {
+      for (const ns of parsed.newSubjects) {
+        if (ns && typeof ns === 'object') pushCandidate(ns.name, ns);
       }
     }
 
-    if (crVal !== null) {
-      patch.classRank = crVal;
-      filledKeys.push(`score.${s.id}.classRank`);
-    }
-    if (grVal !== null) {
-      patch.gradeRank = grVal;
-      filledKeys.push(`score.${s.id}.gradeRank`);
+    // 容错：部分模型可能直接把未建科目名称放进 scores 键里
+    for (const [k, val] of Object.entries(rawScoresObj)) {
+      if (matchedScoreKeys.has(k)) continue;
+      if (!val || typeof val !== 'object') continue;
+      pushCandidate(k, val);
     }
 
-    if (Object.keys(patch).length > 0) scoresPatch[s.id] = patch;
-    if (fmVal !== null && fmVal > 0) {
-      fullMarksPatch[s.id] = fmVal;
-      filledKeys.push(`fm.${s.id}`);
-    }
+    pendingNewSubjects.push(...newByName.values());
   }
 
   if (Object.keys(scoresPatch).length > 0) draftPatch.scores = scoresPatch;
@@ -397,12 +516,12 @@ export function mapAiResultToDraft(parsed, subjects, today = todayStr()) {
     filledKeys.push('note');
   }
 
-  const substantiveCount = filledKeys.filter((k) => k !== 'date').length;
+  const substantiveCount = filledKeys.filter((k) => k !== 'date').length + pendingNewSubjects.length;
   if (substantiveCount === 0) {
     throw new AiClientError('empty', '未从文本中识别到有效的考试或科目成绩信息，请检查文本内容。');
   }
 
-  return { draftPatch, filledKeys };
+  return { draftPatch, filledKeys, pendingNewSubjects };
 }
 
 /**
@@ -410,7 +529,15 @@ export function mapAiResultToDraft(parsed, subjects, today = todayStr()) {
  * - 默认携带 response_format: { type: 'json_object' }
  * - 若遇 400/422 且非鉴权/余额错误，自动去掉 response_format 降级重试
  */
-export async function parseExamTextWithAi({ text, subjects, baseUrl, model, apiKey, today = todayStr() }) {
+export async function parseExamTextWithAi({
+  text,
+  subjects,
+  baseUrl,
+  model,
+  apiKey,
+  today = todayStr(),
+  autoAddSubjects = false,
+}) {
   const key = normalizeApiKey(apiKey);
   if (!key) {
     throw new AiClientError('missing_key', '尚未配置 API Key，请先前往设置页填写。');
@@ -422,7 +549,7 @@ export async function parseExamTextWithAi({ text, subjects, baseUrl, model, apiK
 
   const endpoint = normalizeBaseUrl(baseUrl);
   const modelName = String(model ?? '').trim() || DEFAULT_AI_CONFIG.model;
-  const systemPrompt = buildExamParserSystemPrompt(subjects, today);
+  const systemPrompt = buildExamParserSystemPrompt(subjects, today, { autoAddSubjects });
   const messages = [
     { role: 'system', content: systemPrompt },
     { role: 'user', content },
@@ -471,6 +598,6 @@ export async function parseExamTextWithAi({ text, subjects, baseUrl, model, apiK
     throw new AiClientError('parse', err.message);
   }
 
-  const mapped = mapAiResultToDraft(parsed, subjects, today);
+  const mapped = mapAiResultToDraft(parsed, subjects, today, { autoAddSubjects });
   return { ...mapped, downgraded, model: data?.model || modelName };
 }

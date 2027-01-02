@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   DEFAULT_PAGE_TRANSITION,
   PAGE_TRANSITION_KEYS,
@@ -18,11 +18,14 @@ const INNER_CONTAINER_CLS =
 
 const MAX_STAGGER_ITEMS = 8;
 
-const PageVisibilityContext = createContext({ activePage: 'dashboard', pageKey: 'dashboard' });
+const PageActiveContext = createContext(true);
 export function usePageActive() {
-  const ctx = useContext(PageVisibilityContext);
-  return ctx.activePage === ctx.pageKey;
+  return useContext(PageActiveContext);
 }
+
+const MemoPageBody = memo(function MemoPageBody({ PageComp }) {
+  return <PageComp />;
+});
 
 function prefersReducedMotion() {
   return (
@@ -208,15 +211,6 @@ export function PageTransitionViewport({ page, pages, transitionType, motionScal
   const isDesktopRef = useRef(isDesktop);
   isDesktopRef.current = isDesktop;
 
-  // 接入独立移动端横滑引擎
-  useMobileSwipeNav({
-    stageRef,
-    paneRefs,
-    activePage: state.active,
-    ensureMounted,
-    isDesktop,
-  });
-
   const clearStaggerStyles = useCallback(() => {
     for (const el of staggerElsRef.current) {
       el.classList.remove('pt-cs-item');
@@ -228,6 +222,28 @@ export function PageTransitionViewport({ page, pages, transitionType, motionScal
     staggerElsRef.current = [];
     lastStaggerElRef.current = null;
   }, []);
+
+  const interruptClickTransition = useCallback(() => {
+    if (useUiStore.getState().transitionLock !== 'click') return;
+    if (timerRef.current) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = 0;
+    }
+    txIdRef.current += 1;
+    clearStaggerStyles();
+    setState((curr) => (curr.tx ? { active: curr.active, exiting: null, tx: null } : curr));
+    useUiStore.getState().setTransitionLock(null);
+  }, [clearStaggerStyles]);
+
+  // 接入独立移动端横滑引擎
+  useMobileSwipeNav({
+    stageRef,
+    paneRefs,
+    activePage: state.active,
+    ensureMounted,
+    isDesktop,
+    interruptClickTransition,
+  });
 
   const finishTransaction = useCallback(
     (expectedTxId) => {
@@ -452,6 +468,7 @@ export function PageTransitionViewport({ page, pages, transitionType, motionScal
               else delete paneRefs.current[key];
             }}
             aria-hidden={!isActive}
+            inert={!isActive}
             data-page={key}
             data-pt-role={role}
             data-pt-type={isActive && isAnimating ? tx.type : isExit ? tx.type : undefined}
@@ -468,9 +485,9 @@ export function PageTransitionViewport({ page, pages, transitionType, motionScal
               className="pt-pane-scroll thin-scrollbar"
             >
               <div className={INNER_CONTAINER_CLS}>
-                <PageVisibilityContext.Provider value={{ activePage: active, pageKey: key }}>
-                  <PageComp />
-                </PageVisibilityContext.Provider>
+                <PageActiveContext.Provider value={isActive}>
+                  <MemoPageBody PageComp={PageComp} />
+                </PageActiveContext.Provider>
               </div>
             </div>
           </div>

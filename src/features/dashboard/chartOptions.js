@@ -10,16 +10,26 @@ const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const r1 = (v) => Math.round(v * 10) / 10;
 
-export function tooltipBase(theme) {
+export function tooltipBase(theme, { appendToBody = false } = {}) {
   return {
-    backgroundColor: theme.surface,
-    borderColor: theme.border,
-    borderWidth: 1,
-    padding: [10, 12],
+    backgroundColor: 'transparent',
+    borderColor: 'transparent',
+    borderWidth: 0,
+    padding: 0,
     textStyle: { color: theme.text, fontSize: 12 },
     confine: true,
-    extraCssText: `border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,${theme.isDark ? 0.45 : 0.08});font-variant-numeric:tabular-nums;`,
+    enterable: false,
+    // 彻底关闭原生悬停与轻点弹窗，全部交由公共长按查数控制器 attachLongPressTooltip 驱动
+    triggerOn: 'none',
+    extraCssText: 'box-shadow:none;pointer-events:none;',
+    ...(appendToBody ? { appendToBody: true } : {}),
   };
+}
+
+/** 统一内层卡片包裹：显隐缩放动效仅作用于 .fenji-tip-card，严禁改动外层 translate3d 坐标 */
+export function wrapTipCard(innerHtml, theme) {
+  const shadow = `0 10px 30px rgba(0,0,0,${theme.isDark ? 0.45 : 0.1})`;
+  return `<div class="fenji-tip-card" style="background:${theme.surface};border:1px solid ${theme.border};border-radius:12px;padding:10px 12px;color:${theme.text};font-size:12px;line-height:1.4;box-shadow:${shadow};font-variant-numeric:tabular-nums;">${innerHtml}</div>`;
 }
 
 const dot = (c, hollow) =>
@@ -238,8 +248,8 @@ export function buildTrendOption({ trend, theme, prefs, smooth, target, isDeskto
             }">${fmtSigned(a - b)}</span></div>`;
           }
         }
-        if (cat.note) html += `<div style="margin-top:6px;color:${colors.primary};font-size:11px">有考后备注 · 点击查看</div>`;
-        return `<div style="min-width:160px">${html}</div>`;
+        if (cat.note) html += `<div style="margin-top:6px;color:${colors.primary};font-size:11px">有考后备注 · 轻点数据点查看</div>`;
+        return wrapTipCard(`<div style="min-width:160px">${html}</div>`, theme);
       },
     },
     xAxis: {
@@ -285,11 +295,12 @@ export function buildPieOption({ items, theme, isDesktop }) {
         const it = items[p.dataIndex];
         if (!it) return '';
         const fb = it.fallback ? `<span style="color:${theme.warning};font-weight:400">（${it.fallback === 'raw' ? '暂用原始分' : '暂用赋分'}）</span>` : '';
-        return (
+        return wrapTipCard(
           head(it.subject.name, null, theme) +
-          row('得分', `${fmtNum(it.value)} / ${fmtNum(it.full)}${fb}`, theme) +
-          row('占总分', `${p.percent}%`, theme) +
-          row('得分率', fmtPct(it.rate), theme)
+            row('得分', `${fmtNum(it.value)} / ${fmtNum(it.full)}${fb}`, theme) +
+            row('占总分', `${p.percent}%`, theme) +
+            row('得分率', fmtPct(it.rate), theme),
+          theme,
         );
       },
     },
@@ -385,7 +396,7 @@ export function buildRadarOption({ items, compare, theme, isDesktop }) {
           }`;
           html += row(esc(it.subject.name), right, theme);
         });
-        return `<div style="min-width:210px">${html}</div>`;
+        return wrapTipCard(`<div style="min-width:210px">${html}</div>`, theme);
       },
     },
     radar: {
@@ -399,5 +410,72 @@ export function buildRadarOption({ items, compare, theme, isDesktop }) {
       axisLine: { lineStyle: { color: theme.border } },
     },
     series: [{ id: 'radar', type: 'radar', data, animationDuration: scaledMs(600, scale) }],
+  };
+}
+
+/** 单指标环形得分率小图（供 RingGrid 使用，appendToBody 防 60px 裁剪） */
+export function buildRingOption({ item, theme }) {
+  const colors = theme.chartColors ?? resolveChartColors(theme);
+  const scale = theme.motionScale ?? 1;
+  const pct = isNum(item.rate) ? Math.min(1, Math.max(0, item.rate)) : 0;
+  const val = Math.round(pct * 1000) / 10;
+  const rest = Math.max(0, Math.round((100 - val) * 10) / 10);
+
+  return {
+    backgroundColor: 'transparent',
+    tooltip: {
+      ...tooltipBase(theme, { appendToBody: true }),
+      trigger: 'item',
+      formatter: () => {
+        const fb = item.fallback
+          ? ` <span style="color:${theme.warning};font-weight:400">(${item.fallback === 'raw' ? '暂用原始分' : '暂用赋分'})</span>`
+          : '';
+        let html = head(item.subject.name, null, theme);
+        html += row('得分', `${fmtNum(item.value)} / ${fmtNum(item.full)}${fb}`, theme);
+        html += row('得分率', fmtPct(item.rate), theme);
+        if (item.subject.scaled && (isNum(item.raw) || isNum(item.scaled))) {
+          html += row(
+            '原始 / 赋分',
+            `${isNum(item.raw) ? fmtNum(item.raw) : '—'} / ${isNum(item.scaled) ? fmtNum(item.scaled) : '待赋分'}`,
+            theme,
+          );
+        }
+        return wrapTipCard(`<div style="min-width:155px">${html}</div>`, theme);
+      },
+    },
+    series: [
+      {
+        id: `ring-${item.subject.id}`,
+        type: 'pie',
+        radius: ['78%', '98%'],
+        center: ['50%', '50%'],
+        startAngle: 90,
+        silent: false,
+        avoidLabelOverlap: false,
+        label: { show: false },
+        labelLine: { show: false },
+        emphasis: { scale: true, scaleSize: 2 },
+        animationDuration: scaledMs(650, scale),
+        animationEasing: 'cubicOut',
+        data: [
+          {
+            value: val > 0 ? val : 0.0001,
+            name: item.subject.name,
+            itemStyle: {
+              color: val > 0 ? colors.primary : theme.muted,
+              borderRadius: val >= 99.9 ? 0 : 99,
+            },
+          },
+          {
+            value: rest,
+            name: '未得',
+            silent: true,
+            tooltip: { show: false },
+            emphasis: { disabled: true },
+            itemStyle: { color: theme.muted },
+          },
+        ],
+      },
+    ],
   };
 }

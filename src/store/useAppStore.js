@@ -1,6 +1,8 @@
 // 业务数据状态（科目 / 考试 / 设置），自动持久化到 localStorage。
 import { create } from 'zustand';
 import {
+  AI_AUTO_ADD_SUBJECT_KEYS,
+  AI_TEXT_AFTER_PARSE_KEYS,
   cloneDefaultSettings,
   cloneDefaultSubjects,
   DEFAULT_CHART_COLORS,
@@ -86,6 +88,14 @@ export const useAppStore = create((set, get) => ({
   setMobileFilterDefault: (mobileFilterDefault) => {
     if (!MOBILE_FILTER_MODE_KEYS.includes(mobileFilterDefault)) return;
     set((s) => ({ settings: { ...s.settings, mobileFilterDefault } }));
+  },
+  setAiTextAfterParse: (aiTextAfterParse) => {
+    if (!AI_TEXT_AFTER_PARSE_KEYS.includes(aiTextAfterParse)) return;
+    set((s) => ({ settings: { ...s.settings, aiTextAfterParse } }));
+  },
+  setAiAutoAddSubjects: (aiAutoAddSubjects) => {
+    if (!AI_AUTO_ADD_SUBJECT_KEYS.includes(aiAutoAddSubjects)) return;
+    set((s) => ({ settings: { ...s.settings, aiAutoAddSubjects } }));
   },
   setRankMissingMode: (rankMissingMode) => set((s) => ({ settings: { ...s.settings, rankMissingMode } })),
   setChartPref: (key, value) =>
@@ -190,6 +200,8 @@ export const useAppStore = create((set, get) => ({
         pageTransition: s.settings.pageTransition,
         dockMaterial: s.settings.dockMaterial,
         mobileFilterDefault: s.settings.mobileFilterDefault,
+        aiTextAfterParse: s.settings.aiTextAfterParse,
+        aiAutoAddSubjects: s.settings.aiAutoAddSubjects,
         chartColors: s.settings.chartColors,
       },
       meta: { seeded: true, deletions: emptyDeletions() },

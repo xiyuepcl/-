@@ -2,7 +2,7 @@
 export const SCHEMA_VERSION = 1;
 export const STORAGE_KEY = 'scoretrail:data:v1';
 export const APP_ID = 'ScoreTrail';
-export const APP_VERSION = '1.6';
+export const APP_VERSION = '1.7';
 
 export const EXAM_TYPES = [
   { key: 'major', label: '大考' },
@@ -56,6 +56,18 @@ export const MOBILE_FILTER_MODES = Object.freeze([
   { key: 'expanded', label: '默认展开', desc: '进入分析页直接展开全部筛选控件，方便高频切换维度' },
 ]);
 export const MOBILE_FILTER_MODE_KEYS = MOBILE_FILTER_MODES.map((m) => m.key);
+
+export const AI_TEXT_AFTER_PARSE_MODES = Object.freeze([
+  { key: 'clear', label: '自动清空', desc: '解析成功并回填表单后自动清空输入框，解析失败时仍保留原文本防丢失' },
+  { key: 'keep', label: '保留文本', desc: '解析完成后保留原文，方便对照核查或补充修改后再次解析' },
+]);
+export const AI_TEXT_AFTER_PARSE_KEYS = AI_TEXT_AFTER_PARSE_MODES.map((m) => m.key);
+
+export const AI_AUTO_ADD_SUBJECT_MODES = Object.freeze([
+  { key: 'auto', label: '自动添加', desc: '识别到未建科目时自动推断满分与赋分制并加入「科目与满分管理」，当场回填分数' },
+  { key: 'ignore', label: '仅匹配已有', desc: '只提取当前科目列表中已有的科目，忽略未建立的科目防止误加' },
+]);
+export const AI_AUTO_ADD_SUBJECT_KEYS = AI_AUTO_ADD_SUBJECT_MODES.map((m) => m.key);
 
 export const PAGE_TRANSITIONS = Object.freeze([
   {
@@ -179,6 +191,8 @@ export const cloneDefaultSettings = () => ({
   pageTransitionV2: true,
   dockMaterial: 'liquid', // 'liquid' | 'blur' | 'translucent'
   mobileFilterDefault: 'collapsed', // 'collapsed' | 'expanded'
+  aiTextAfterParse: 'clear', // 'clear' | 'keep'
+  aiAutoAddSubjects: 'auto', // 'auto' | 'ignore'
   rankMissingMode: 'skip', // 'skip' | 'carry'
   targets: {},
   chartPrefs: { ...DEFAULT_CHART_PREFS },

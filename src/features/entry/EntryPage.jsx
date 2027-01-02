@@ -181,27 +181,42 @@ export default function EntryPage() {
     else delete fieldRefs.current[key];
   };
 
-  // 第二阶段 AI 智能填表安全回填接口（仅回填不自动保存）
+  // 第二阶段 AI 智能填表安全回填接口（仅回填不自动保存，兼容当帧自动新增的科目）
   const handleApplyDraft = useCallback(
-    (incoming, filledKeys = []) => {
+    (incoming, filledKeys = [], meta = {}) => {
       if (!incoming || typeof incoming !== 'object') return;
+      const targetSubjects =
+        Array.isArray(meta?.latestSubjects) && meta.latestSubjects.length > 0
+          ? meta.latestSubjects
+          : subjects;
+
       setDraft((prev) => {
         const nextScores = { ...prev.scores };
+        const nextFullMarks = { ...prev.fullMarks };
+
+        for (const s of targetSubjects) {
+          if (nextFullMarks[s.id] === undefined) {
+            nextFullMarks[s.id] = numToStr(s.fullMark);
+          }
+          if (!nextScores[s.id]) {
+            nextScores[s.id] = { raw: '', scaled: '', classRank: '', gradeRank: '' };
+          }
+        }
+
         if (incoming.scores && typeof incoming.scores === 'object') {
-          for (const s of subjects) {
+          for (const s of targetSubjects) {
             const inc = incoming.scores[s.id];
             if (!inc) continue;
             nextScores[s.id] = {
-              raw: inc.raw !== undefined ? numToStr(inc.raw) : prev.scores[s.id]?.raw ?? '',
-              scaled: inc.scaled !== undefined ? numToStr(inc.scaled) : prev.scores[s.id]?.scaled ?? '',
-              classRank: inc.classRank !== undefined ? numToStr(inc.classRank) : prev.scores[s.id]?.classRank ?? '',
-              gradeRank: inc.gradeRank !== undefined ? numToStr(inc.gradeRank) : prev.scores[s.id]?.gradeRank ?? '',
+              raw: inc.raw !== undefined ? numToStr(inc.raw) : nextScores[s.id]?.raw ?? '',
+              scaled: inc.scaled !== undefined ? numToStr(inc.scaled) : nextScores[s.id]?.scaled ?? '',
+              classRank: inc.classRank !== undefined ? numToStr(inc.classRank) : nextScores[s.id]?.classRank ?? '',
+              gradeRank: inc.gradeRank !== undefined ? numToStr(inc.gradeRank) : nextScores[s.id]?.gradeRank ?? '',
             };
           }
         }
-        const nextFullMarks = { ...prev.fullMarks };
         if (incoming.fullMarks && typeof incoming.fullMarks === 'object') {
-          for (const s of subjects) {
+          for (const s of targetSubjects) {
             if (isNum(incoming.fullMarks[s.id]) && incoming.fullMarks[s.id] > 0) {
               nextFullMarks[s.id] = String(incoming.fullMarks[s.id]);
             }
@@ -229,7 +244,7 @@ export default function EntryPage() {
 
       if (incoming.fullMarks && typeof incoming.fullMarks === 'object') {
         const expandIds = {};
-        for (const s of subjects) {
+        for (const s of targetSubjects) {
           if (isNum(incoming.fullMarks[s.id]) && incoming.fullMarks[s.id] > 0) {
             expandIds[s.id] = true;
           }
@@ -243,7 +258,13 @@ export default function EntryPage() {
       const nextMarks = {};
       for (const k of filledKeys) nextMarks[k] = true;
       setAiFilled(nextMarks);
-      toast(`AI 已填入 ${filledKeys.length} 项数据，请核对无误后点击保存`);
+
+      const addedNames = Array.isArray(meta?.addedSubjectNames) ? meta.addedSubjectNames : [];
+      if (addedNames.length > 0) {
+        toast(`AI 已填入 ${filledKeys.length} 项数据，并自动新增科目：${addedNames.join('、')}，请核对后保存`);
+      } else {
+        toast(`AI 已填入 ${filledKeys.length} 项数据，请核对无误后点击保存`);
+      }
     },
     [subjects, toast],
   );

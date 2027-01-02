@@ -402,6 +402,16 @@ input[type='date']::-webkit-calendar-picker-indicator {
   contain: layout paint style;
 }
 
+@media (max-width: 767px) {
+  /* 移动端非活跃页改为视口外离屏保活，避免 visibility: hidden 回收光栅化缓存造成快划首帧僵死 */
+  .pt-pane-hidden {
+    visibility: visible;
+    transform: translate3d(100%, 0, 0);
+    pointer-events: none;
+    contain: layout paint style;
+  }
+}
+
 .pt-pane-scroll {
   height: 100%;
   width: 100%;
@@ -1004,7 +1014,89 @@ input[type='date']::-webkit-calendar-picker-indicator {
   }
 }
 
-/* 12. 减弱动态效果（prefers-reduced-motion）：极轻柔 120ms 纯淡入淡出兜底 */
+/* ==================== 统一图表长按 Tooltip「灵动 Q 弹」动效（绝不修改外层 transform 值防闪跳） ==================== */
+.fenji-tip-wrap {
+  pointer-events: none !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+
+/* 仅在首次弹出下一帧挂载，实现拖动切点丝滑平移（首次弹出仍原地出现绝不飞入） */
+.fenji-tip-wrap.is-tip-gliding {
+  transition: transform calc(145ms * var(--motion-scale, 1)) cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+.fenji-tip-card {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  transform-origin: center bottom;
+  transition:
+    opacity calc(175ms * var(--motion-scale, 1)) cubic-bezier(0.22, 1, 0.36, 1),
+    transform calc(175ms * var(--motion-scale, 1)) cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+/* 3 段轻弹簧回弹入场：0.88 (+10px) -> 1.03 (-1px) -> 1 */
+@keyframes fenji-tip-enter {
+  0% {
+    opacity: 0;
+    transform: scale(0.88) translateY(10px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.03) translateY(-1px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* 拖动切换新数据点时的轻盈微呼吸反馈 */
+@keyframes fenji-tip-nudge {
+  0% {
+    transform: scale(1) translateY(0);
+  }
+  42% {
+    transform: scale(1.018) translateY(-1px);
+  }
+  100% {
+    transform: scale(1) translateY(0);
+  }
+}
+
+.fenji-tip-wrap.is-tip-entering .fenji-tip-card {
+  animation: fenji-tip-enter calc(210ms * var(--motion-scale, 1)) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.fenji-tip-wrap.is-tip-nudge .fenji-tip-card {
+  animation: fenji-tip-nudge calc(160ms * var(--motion-scale, 1)) cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fenji-tip-wrap.is-tip-leaving .fenji-tip-card {
+  opacity: 0;
+  transform: scale(0.9) translateY(8px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fenji-tip-wrap.is-tip-gliding {
+    transition: none !important;
+  }
+  .fenji-tip-card {
+    transition: opacity 90ms ease-out;
+  }
+  .fenji-tip-wrap.is-tip-entering .fenji-tip-card,
+  .fenji-tip-wrap.is-tip-nudge .fenji-tip-card {
+    animation: none;
+  }
+  .fenji-tip-wrap.is-tip-leaving .fenji-tip-card {
+    transform: none;
+  }
+}
+
+/* ==================== 减弱动态效果（prefers-reduced-motion）：极轻柔 120ms 纯淡入淡出兜底 ==================== */
 .pt-reduced-enter {
   animation: pt-fade-enter 120ms ease-out both;
 }

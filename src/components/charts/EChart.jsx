@@ -1,15 +1,20 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
 import echarts from './echarts';
 import { useMotionScale } from '../../theme/ThemeProvider';
 import { scaledMs } from '../../theme/motion';
+import { attachLongPressTooltip, createChartInstanceId } from '../../lib/chartLongPress';
 
 /**
- * ECharts 容器：
- * - 绑定 ResizeObserver：拖动窗口 / 折叠侧边栏 / 横竖屏切换时自动 resize()，绝不裁切
- * - replaceMerge 模式下保留同 id 系列的过渡动画（如折线 ↔ 平滑曲线平滑形变）
- * - onGridClick：点击绘图区任意位置即可定位到最近的类目（手机端无需精确点中小圆点）
+ * 统一 ECharts 容器封装：
+ * - 为每个实例生成唯一 instanceId，隔离多图并发长按状态与浮窗节点
+ * - 在 setOption 前无条件强制合并长按规范 tooltip 配置（关闭悬停/轻点触发、外层透明无阴影）
+ * - 统一挂载公共控制器 attachLongPressTooltip：触屏 240ms (+轻震) / 桌面鼠标左键 180ms (静默)
+ * - 支持 gestureTargetRef 将手势区扩展到外层卡片（如环形得分率卡片）
  */
-const EChart = forwardRef(function EChart({ option, className = '', replaceMerge, onGridClick }, ref) {
+const EChart = forwardRef(function EChart(
+  { option, className = '', replaceMerge, onGridClick, gestureTargetRef, singleMetricFallback = false },
+  ref,
+) {
   const elRef = useRef(null);
   const chartRef = useRef(null);
   const clickRef = useRef(onGridClick);
@@ -17,6 +22,8 @@ const EChart = forwardRef(function EChart({ option, className = '', replaceMerge
   const motionScale = useMotionScale();
   const scaleRef = useRef(motionScale);
   scaleRef.current = motionScale;
+  const emitGridClickAtRef = useRef(() => {});
+  const instanceId = useMemo(() => createChartInstanceId(), []);
 
   useEffect(() => {
     const el = elRef.current;
@@ -34,7 +41,6 @@ const EChart = forwardRef(function EChart({ option, className = '', replaceMerge
         if (chart.isDisposed()) return;
         const w = el.clientWidth;
         const h = el.clientHeight;
-        // 过滤首次 observe 无尺寸变化及纯纵向位移，避免打断正在进行的图表插值动画
         if (!w || !h || (w === lastW && h === lastH)) return;
         lastW = w;
         lastH = h;
@@ -68,18 +74,10 @@ const EChart = forwardRef(function EChart({ option, className = '', replaceMerge
       fn(idx);
     };
 
-    const onSeriesClick = (params) => {
-      if (params?.componentType === 'series' && Number.isFinite(params.dataIndex)) {
-        emitClick(params.dataIndex);
-      }
-    };
-    chart.on('click', onSeriesClick);
-
-    const zr = chart.getZr();
-    const onClick = (e) => {
-      if (!clickRef.current) return;
+    emitGridClickAtRef.current = (offsetX, offsetY) => {
+      if (!clickRef.current || chart.isDisposed()) return;
       try {
-        const pt = [e.offsetX, e.offsetY];
+        const pt = [offsetX, offsetY];
         const coordSys = chart.getModel()?.getComponent('grid', 0)?.coordinateSystem;
         if (!coordSys) return;
         const rect = coordSys.getRect();
@@ -104,7 +102,6 @@ const EChart = forwardRef(function EChart({ option, className = '', replaceMerge
         /* 非直角坐标系图表忽略 */
       }
     };
-    zr.on('click', onClick);
 
     return () => {
       cancelAnimationFrame(raf);
@@ -112,22 +109,78 @@ const EChart = forwardRef(function EChart({ option, className = '', replaceMerge
       window.removeEventListener('orientationchange', onOrientation);
       window.removeEventListener('scoretrail:page-transition-end', syncChartSize);
       window.removeEventListener('scoretrail:pane-visible', onPaneVisible);
-      chart.off('click', onSeriesClick);
-      zr.off('click', onClick);
+      emitGridClickAtRef.current = () => {};
       chart.dispose();
       chartRef.current = null;
     };
   }, []);
 
+  // 双端统一挂载公共长按查数控制器（桌面鼠标左键 180ms + 触屏 240ms）
   useEffect(() => {
     const chart = chartRef.current;
-    if (!chart || !option) return;
-    chart.setOption(option, replaceMerge ? { replaceMerge } : { notMerge: true });
-  }, [option, replaceMerge]);
+    const chartEl = elRef.current;
+    const gestureEl = gestureTargetRef?.current || chartEl;
+    if (!chart || !chartEl || !gestureEl) return undefined;
+    return attachLongPressTooltip(chart, gestureEl, {
+      chartEl,
+      instanceId,
+      touchDelayMs: 240,
+      mouseDelayMs: 180,
+      moveTolerance: 8,
+      singleMetricFallback,
+      onTap: (x, y) => emitGridClickAtRef.current(x, y),
+    });
+  }, [gestureTargetRef, instanceId, singleMetricFallback]);
+
+  // 无条件强制合并公共 tooltip 规范，保证全站所有图表均不漏改
+  const mergedOption = useMemo(() => {
+    if (!option) return null;
+    const baseTip =
+      option.tooltip && !Array.isArray(option.tooltip) && typeof option.tooltip === 'object'
+        ? option.tooltip
+        : {};
+    const extraClass = `fenji-tip-wrap fenji-tip-${instanceId}`;
+    const mergedClass = baseTip.className ? `${baseTip.className} ${extraClass}` : extraClass;
+    return {
+      ...option,
+      tooltip: {
+        ...baseTip,
+        triggerOn: 'none',
+        enterable: false,
+        confine: true,
+        showDelay: 0,
+        hideDelay: 0,
+        transitionDuration: 0,
+        backgroundColor: 'transparent',
+        borderColor: 'transparent',
+        borderWidth: 0,
+        padding: 0,
+        className: mergedClass,
+        extraCssText: 'box-shadow:none;pointer-events:none;',
+      },
+    };
+  }, [option, instanceId]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || !mergedOption) return;
+    chart.setOption(mergedOption, replaceMerge ? { replaceMerge } : { notMerge: true });
+  }, [mergedOption, replaceMerge]);
 
   useImperativeHandle(ref, () => ({ getInstance: () => chartRef.current }), []);
 
-  return <div ref={elRef} className={className} />;
+  return (
+    <div
+      ref={elRef}
+      data-chart-instance={instanceId}
+      className={`select-none ${className}`}
+      style={{
+        touchAction: 'pan-y',
+        WebkitTouchCallout: 'none',
+        WebkitUserSelect: 'none',
+      }}
+    />
+  );
 });
 
 export default EChart;

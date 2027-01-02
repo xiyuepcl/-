@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, ChevronDown, KeyRound, Loader2, Settings2, Sparkles, Wand2 } from 'lucide-react';
 import { useAiConfigStore } from '../../store/aiConfigStore';
+import { useAppStore } from '../../store/useAppStore';
 import { useUiStore } from '../../store/uiStore';
 import { normalizeApiKey, parseExamTextWithAi } from '../../lib/aiClient';
 import { Button } from '../../components/ui/Button';
@@ -17,6 +18,9 @@ export function AiFillSlot({ subjects, onApplyDraft, lastFilledCount = 0 }) {
   const baseUrl = useAiConfigStore((s) => s.baseUrl);
   const model = useAiConfigStore((s) => s.model);
   const apiKey = useAiConfigStore((s) => s.apiKey);
+  const aiTextAfterParse = useAppStore((s) => s.settings.aiTextAfterParse) || 'clear';
+  const aiAutoAddSubjects = useAppStore((s) => s.settings.aiAutoAddSubjects) || 'auto';
+  const addSubject = useAppStore((s) => s.addSubject);
 
   const navigate = useUiStore((s) => s.navigate);
   const toast = useUiStore((s) => s.toast);
@@ -49,16 +53,65 @@ export function AiFillSlot({ subjects, onApplyDraft, lastFilledCount = 0 }) {
 
     setLoading(true);
     try {
+      const autoAdd = aiAutoAddSubjects === 'auto';
       const result = await parseExamTextWithAi({
         text,
         subjects,
         baseUrl,
         model,
         apiKey,
+        autoAddSubjects: autoAdd,
       });
+
+      const draftPatch = {
+        ...result.draftPatch,
+        scores: { ...(result.draftPatch?.scores ?? {}) },
+        fullMarks: { ...(result.draftPatch?.fullMarks ?? {}) },
+      };
+      const filledKeys = [...(result.filledKeys ?? [])];
+      const addedSubjectNames = [];
+
+      if (autoAdd && result.pendingNewSubjects?.length > 0) {
+        for (const ns of result.pendingNewSubjects) {
+          const latest = useAppStore.getState().subjects;
+          let targetSubj = latest.find((s) => s.name.trim() === ns.name.trim());
+          if (!targetSubj) {
+            const newId = addSubject({ name: ns.name, fullMark: ns.fullMark, scaled: ns.scaled });
+            addedSubjectNames.push(ns.name);
+            targetSubj = { id: newId, name: ns.name, fullMark: ns.fullMark, scaled: ns.scaled };
+          }
+          if (ns.scorePatch && Object.keys(ns.scorePatch).length > 0) {
+            draftPatch.scores[targetSubj.id] = {
+              ...(draftPatch.scores[targetSubj.id] ?? {}),
+              ...ns.scorePatch,
+            };
+            for (const field of Object.keys(ns.scorePatch)) {
+              const k = `score.${targetSubj.id}.${field}`;
+              if (!filledKeys.includes(k)) filledKeys.push(k);
+            }
+          }
+          if (ns.examFullMark) {
+            draftPatch.fullMarks[targetSubj.id] = ns.examFullMark;
+            const k = `fm.${targetSubj.id}`;
+            if (!filledKeys.includes(k)) filledKeys.push(k);
+          }
+        }
+      }
+
+      if (Object.keys(draftPatch.scores).length === 0) delete draftPatch.scores;
+      if (Object.keys(draftPatch.fullMarks).length === 0) delete draftPatch.fullMarks;
+
       setDowngradedTip(!!result.downgraded);
       setNeedKeyHint(false);
-      onApplyDraft?.(result.draftPatch, result.filledKeys);
+      onApplyDraft?.(draftPatch, filledKeys, {
+        addedSubjectNames,
+        latestSubjects: useAppStore.getState().subjects,
+      });
+
+      // 解析成功并回填后，按设置决定自动清空或保留文本（失败绝不清空）
+      if (aiTextAfterParse === 'clear') {
+        setText('');
+      }
     } catch (err) {
       if (err?.kind === 'missing_key') {
         setNeedKeyHint(true);

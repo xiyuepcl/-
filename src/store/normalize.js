@@ -2,6 +2,8 @@
 import { ACCENT_KEYS, normalizeHex } from '../theme/palette';
 import { ANIMATION_SPEED_KEYS } from '../theme/motion';
 import {
+  AI_AUTO_ADD_SUBJECT_KEYS,
+  AI_TEXT_AFTER_PARSE_KEYS,
   cloneDefaultSettings,
   cloneDefaultSubjects,
   DEFAULT_CHART_COLORS,
@@ -149,6 +151,8 @@ export function normalizeSettings(s) {
     pageTransitionV2: true,
     dockMaterial: DOCK_MATERIAL_KEYS.includes(s.dockMaterial) ? s.dockMaterial : d.dockMaterial,
     mobileFilterDefault: MOBILE_FILTER_MODE_KEYS.includes(s.mobileFilterDefault) ? s.mobileFilterDefault : d.mobileFilterDefault,
+    aiTextAfterParse: AI_TEXT_AFTER_PARSE_KEYS.includes(s.aiTextAfterParse) ? s.aiTextAfterParse : d.aiTextAfterParse,
+    aiAutoAddSubjects: AI_AUTO_ADD_SUBJECT_KEYS.includes(s.aiAutoAddSubjects) ? s.aiAutoAddSubjects : d.aiAutoAddSubjects,
     rankMissingMode: s.rankMissingMode === 'carry' ? 'carry' : 'skip',
     targets,
     chartPrefs,

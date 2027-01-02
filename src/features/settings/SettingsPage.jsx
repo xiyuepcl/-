@@ -34,6 +34,8 @@ import { useAppStore } from '../../store/useAppStore';
 import { DEFAULT_AI_CONFIG, useAiConfigStore } from '../../store/aiConfigStore';
 import { useUiStore } from '../../store/uiStore';
 import {
+  AI_AUTO_ADD_SUBJECT_MODES,
+  AI_TEXT_AFTER_PARSE_MODES,
   DEFAULT_SUBJECTS,
   DOCK_MATERIALS,
   MOBILE_FILTER_MODES,
@@ -358,6 +360,8 @@ export default function SettingsPage() {
   const setPageTransition = useAppStore((s) => s.setPageTransition);
   const setDockMaterial = useAppStore((s) => s.setDockMaterial);
   const setMobileFilterDefault = useAppStore((s) => s.setMobileFilterDefault);
+  const setAiTextAfterParse = useAppStore((s) => s.setAiTextAfterParse);
+  const setAiAutoAddSubjects = useAppStore((s) => s.setAiAutoAddSubjects);
   const setRankMissingMode = useAppStore((s) => s.setRankMissingMode);
   const setTarget = useAppStore((s) => s.setTarget);
   const addSubject = useAppStore((s) => s.addSubject);
@@ -432,6 +436,12 @@ export default function SettingsPage() {
   const currentDockObj = DOCK_MATERIALS.find((m) => m.key === currentDockMaterial) ?? DOCK_MATERIALS[0];
   const currentMobileFilterDefault = settings.mobileFilterDefault || 'collapsed';
   const currentMobileFilterObj = MOBILE_FILTER_MODES.find((m) => m.key === currentMobileFilterDefault) ?? MOBILE_FILTER_MODES[0];
+  const currentAiTextAfterParse = settings.aiTextAfterParse || 'clear';
+  const currentAiTextAfterParseObj =
+    AI_TEXT_AFTER_PARSE_MODES.find((m) => m.key === currentAiTextAfterParse) ?? AI_TEXT_AFTER_PARSE_MODES[0];
+  const currentAiAutoAddSubjects = settings.aiAutoAddSubjects || 'auto';
+  const currentAiAutoAddSubjectsObj =
+    AI_AUTO_ADD_SUBJECT_MODES.find((m) => m.key === currentAiAutoAddSubjects) ?? AI_AUTO_ADD_SUBJECT_MODES[0];
 
   const activeAccentObj = ACCENTS.find((a) => a.key === settings.accent) ?? null;
   const accentSummaryLabel = settings.accent === 'custom' ? theme.accent : (activeAccentObj?.name ?? '钴蓝');
@@ -785,8 +795,8 @@ export default function SettingsPage() {
                   className="w-full sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none"
                 />
                 <p className="mt-1.5 text-[11px] text-fg-3">{currentDockObj.desc}</p>
-                {/* 桌面端材质对比预览条（直观展示三档差异） */}
-                <div className="relative mt-3 hidden h-16 overflow-hidden rounded-2xl border border-line bg-muted/40 md:flex md:items-center md:justify-center">
+                {/* 材质对比预览条（手机与电脑双端均展示，直观呈现三档差异） */}
+                <div className="relative mt-3 flex h-16 items-center justify-center overflow-hidden rounded-2xl border border-line bg-muted/40">
                   <div
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-0 opacity-65"
@@ -1127,6 +1137,43 @@ export default function SettingsPage() {
               {aiTestResult.message}
             </div>
           )}
+        </div>
+
+        {/* AI 识别行为开关（样式与「首页筛选栏默认状态」保持一致） */}
+        <div className="mt-4 space-y-4 border-t border-line pt-4">
+          <div>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-medium text-fg-2">
+                <RotateCcw size={14} className="text-accent" />
+                AI 解析后文本处理
+              </span>
+              <span className="text-[11px] text-fg-3">录入页 AI 一键填表</span>
+            </div>
+            <Segmented
+              value={currentAiTextAfterParse}
+              onChange={setAiTextAfterParse}
+              options={AI_TEXT_AFTER_PARSE_MODES.map((m) => ({ value: m.key, label: m.label }))}
+              className="w-full sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none"
+            />
+            <p className="mt-1.5 text-[11px] text-fg-3">{currentAiTextAfterParseObj.desc}</p>
+          </div>
+
+          <div className="border-t border-line pt-3.5">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-medium text-fg-2">
+                <BookOpen size={14} className="text-accent" />
+                自动添加缺失科目
+              </span>
+              <span className="text-[11px] text-fg-3">同步写入「科目与满分管理」</span>
+            </div>
+            <Segmented
+              value={currentAiAutoAddSubjects}
+              onChange={setAiAutoAddSubjects}
+              options={AI_AUTO_ADD_SUBJECT_MODES.map((m) => ({ value: m.key, label: m.label }))}
+              className="w-full sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none"
+            />
+            <p className="mt-1.5 text-[11px] text-fg-3">{currentAiAutoAddSubjectsObj.desc}</p>
+          </div>
         </div>
         </Card>
       </div>

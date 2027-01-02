@@ -1,7 +1,7 @@
 {
   "name": "score-trail",
   "private": true,
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "分迹 · 个人考试成绩分析",
   "type": "module",
   "scripts": {
@@ -15,6 +15,7 @@
     "@capacitor/app": "^7.1.2",
     "@capacitor/core": "^7.6.11",
     "@capacitor/filesystem": "^7.1.9",
+    "@capacitor/haptics": "^7.0.5",
     "@capacitor/share": "^7.0.4",
     "echarts": "^5.6.0",
     "framer-motion": "^12.4.7",
