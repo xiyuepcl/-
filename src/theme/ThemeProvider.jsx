@@ -1,6 +1,8 @@
-import { createContext, useContext, useLayoutEffect, useMemo, useRef } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useAppStore } from '../store/useAppStore';
+import { DEFAULT_REFRESH_RATE_MODE } from '../store/defaults';
 import { useMediaQuery } from '../hooks/useMediaQuery';
+import { applyNativeRefreshRateMode } from '../lib/displayRefresh';
 import { buildTheme, getContrastText, hexToRgba, resolveChartColors } from './palette';
 import { getMotionScale } from './motion';
 
@@ -23,6 +25,7 @@ export function ThemeProvider({ children }) {
   const customAccent = useAppStore((s) => s.settings.customAccent);
   const customPalette = useAppStore((s) => s.settings.customPalette);
   const animationSpeed = useAppStore((s) => s.settings.animationSpeed);
+  const refreshRateMode = useAppStore((s) => s.settings.refreshRateMode) || DEFAULT_REFRESH_RATE_MODE;
   const chartColorsPref = useAppStore((s) => s.settings.chartColors);
 
   const systemDark = useMediaQuery('(prefers-color-scheme: dark)');
@@ -88,6 +91,10 @@ export function ThemeProvider({ children }) {
       root.classList.remove('theme-switching');
     };
   }, [value]);
+
+  useEffect(() => {
+    applyNativeRefreshRateMode(refreshRateMode);
+  }, [refreshRateMode]);
 
   return <ThemeCtx.Provider value={value}>{children}</ThemeCtx.Provider>;
 }

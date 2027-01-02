@@ -10,6 +10,7 @@ import {
   DOCK_MATERIAL_KEYS,
   MOBILE_FILTER_MODE_KEYS,
   PAGE_TRANSITION_KEYS,
+  REFRESH_RATE_MODE_KEYS,
   CARD_COLLAPSE_MODE_KEYS,
   CARD_COLLAPSE_TIMEOUTS,
   SCROLL_RESET_MODE_KEYS,
@@ -129,6 +130,12 @@ export const useAppStore = create((set, get) => ({
   setDockMaterial: (dockMaterial) => {
     if (!DOCK_MATERIAL_KEYS.includes(dockMaterial)) return;
     set((s) => ({ settings: { ...s.settings, dockMaterial } }));
+  },
+  setRefreshRateMode: (refreshRateMode) => {
+    const mode = typeof refreshRateMode === 'number' ? String(Math.round(refreshRateMode)) : refreshRateMode;
+    if (!REFRESH_RATE_MODE_KEYS.includes(mode)) return;
+    set((s) => ({ settings: { ...s.settings, refreshRateMode: mode } }));
+    flushSave();
   },
   setMobileFilterDefault: (mobileFilterDefault) => {
     if (!MOBILE_FILTER_MODE_KEYS.includes(mobileFilterDefault)) return;
@@ -269,6 +276,7 @@ export const useAppStore = create((set, get) => ({
         cardCollapseMode: s.settings.cardCollapseMode,
         cardCollapseTimeoutSec: s.settings.cardCollapseTimeoutSec,
         dockMaterial: s.settings.dockMaterial,
+        refreshRateMode: s.settings.refreshRateMode,
         mobileFilterDefault: s.settings.mobileFilterDefault,
         aiTextAfterParse: s.settings.aiTextAfterParse,
         aiAutoAddSubjects: s.settings.aiAutoAddSubjects,

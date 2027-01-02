@@ -20,7 +20,7 @@ export const TAB_ORDER = ['dashboard', 'records', 'entry', 'settings'];
 const TAB_INDEX = Object.fromEntries(TAB_ORDER.map((k, i) => [k, i]));
 
 const INNER_CONTAINER_CLS =
-  'mx-auto w-full max-w-6xl px-3.5 pt-2.5 pb-[calc(104px+env(safe-area-inset-bottom,0px))] md:px-8 md:pt-8 md:pb-10';
+  'mx-auto w-full max-w-6xl px-3.5 pt-2.5 pb-[calc(112px+env(safe-area-inset-bottom,0px))] md:px-8 md:pt-8 md:pb-10';
 
 const MAX_STAGGER_ITEMS = 8;
 

@@ -2,7 +2,7 @@
 export const SCHEMA_VERSION = 1;
 export const STORAGE_KEY = 'scoretrail:data:v1';
 export const APP_ID = 'ScoreTrail';
-export const APP_VERSION = '1.9';
+export const APP_VERSION = '2.0';
 
 export const EXAM_TYPES = [
   { key: 'major', label: '大考' },
@@ -45,11 +45,23 @@ export const DEFAULT_CUSTOM_PALETTE = Object.freeze({
 });
 
 export const DOCK_MATERIALS = Object.freeze([
-  { key: 'liquid', label: '液态玻璃', desc: '轻模糊高通透外壳 + 液滴弧面折射透镜 + 玻璃亮环与微色散' },
-  { key: 'blur', label: '背景模糊', desc: '18px 磨砂毛玻璃 + 液滴膨胀变色，关闭位移折射' },
-  { key: 'translucent', label: '半透明', desc: '关闭实时模糊与 SVG 滤镜，轻透底色更省电' },
+  { key: 'liquid', label: '液态玻璃', desc: '高通透轻磨砂外壳 + 破界水晶液滴双层折射与 RGB 棱镜色散 + 对称果冻物理' },
+  { key: 'blur', label: '背景模糊', desc: '18px 磨砂毛玻璃 + 破界清透高光液滴与果冻物理，关闭 SVG 折射' },
+  { key: 'translucent', label: '半透明', desc: '关闭实时模糊与 SVG 滤镜，保留破界与果冻物理，极速省电' },
 ]);
 export const DOCK_MATERIAL_KEYS = DOCK_MATERIALS.map((m) => m.key);
+
+export const REFRESH_RATE_MODES = Object.freeze([
+  { key: 'auto', label: '跟随系统' },
+  { key: '60', label: '60Hz' },
+  { key: '90', label: '90Hz' },
+  { key: '120', label: '120Hz' },
+  { key: '144', label: '144Hz' },
+  { key: '165', label: '165Hz' },
+  { key: 'max', label: '最高帧率' },
+]);
+export const REFRESH_RATE_MODE_KEYS = Object.freeze(['max', 'auto', '60', '90', '120', '144', '165']);
+export const DEFAULT_REFRESH_RATE_MODE = 'max';
 
 export const MOBILE_FILTER_MODES = Object.freeze([
   { key: 'collapsed', label: '默认收起', desc: '收合为单行摘要栏，首屏同屏展示切换栏、图表与统计' },
@@ -216,6 +228,7 @@ export const cloneDefaultSettings = () => ({
   cardCollapseMode: DEFAULT_CARD_COLLAPSE_MODE, // 'always' | 'timed' | 'never'
   cardCollapseTimeoutSec: DEFAULT_CARD_COLLAPSE_TIMEOUT, // 5 | 10 | 15 | 20
   dockMaterial: 'liquid', // 'liquid' | 'blur' | 'translucent'
+  refreshRateMode: DEFAULT_REFRESH_RATE_MODE, // 'max' | 'auto' | '60' | '90' | '120' | '144' | '165'
   mobileFilterDefault: 'collapsed', // 'collapsed' | 'expanded'
   aiTextAfterParse: 'clear', // 'clear' | 'keep'
   aiAutoAddSubjects: 'auto', // 'auto' | 'ignore'

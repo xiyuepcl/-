@@ -13,6 +13,7 @@ import {
   LEGACY_PAGE_TRANSITION_MAP,
   MOBILE_FILTER_MODE_KEYS,
   PAGE_TRANSITION_KEYS,
+  REFRESH_RATE_MODE_KEYS,
   CARD_COLLAPSE_MODE_KEYS,
   CARD_COLLAPSE_TIMEOUTS,
   SCROLL_RESET_MODE_KEYS,
@@ -155,6 +156,15 @@ export function normalizeSettings(s) {
     rawCollapseTimeout != null && CARD_COLLAPSE_TIMEOUTS.includes(rawCollapseTimeout)
       ? rawCollapseTimeout
       : d.cardCollapseTimeoutSec;
+  const rawRefreshMode =
+    typeof s.refreshRateMode === 'number' && Number.isFinite(s.refreshRateMode)
+      ? String(Math.round(s.refreshRateMode))
+      : typeof s.refreshRateMode === 'string'
+        ? s.refreshRateMode.trim()
+        : '';
+  const refreshRateMode = REFRESH_RATE_MODE_KEYS.includes(rawRefreshMode)
+    ? rawRefreshMode
+    : d.refreshRateMode;
   return {
     themeMode: ['light', 'dark', 'system'].includes(s.themeMode) ? s.themeMode : d.themeMode,
     accent,
@@ -168,6 +178,7 @@ export function normalizeSettings(s) {
     cardCollapseMode: CARD_COLLAPSE_MODE_KEYS.includes(s.cardCollapseMode) ? s.cardCollapseMode : d.cardCollapseMode,
     cardCollapseTimeoutSec,
     dockMaterial: DOCK_MATERIAL_KEYS.includes(s.dockMaterial) ? s.dockMaterial : d.dockMaterial,
+    refreshRateMode,
     mobileFilterDefault: MOBILE_FILTER_MODE_KEYS.includes(s.mobileFilterDefault) ? s.mobileFilterDefault : d.mobileFilterDefault,
     aiTextAfterParse: AI_TEXT_AFTER_PARSE_KEYS.includes(s.aiTextAfterParse) ? s.aiTextAfterParse : d.aiTextAfterParse,
     aiAutoAddSubjects: AI_AUTO_ADD_SUBJECT_KEYS.includes(s.aiAutoAddSubjects) ? s.aiAutoAddSubjects : d.aiAutoAddSubjects,

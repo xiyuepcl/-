@@ -42,6 +42,7 @@ import {
   DEFAULT_CARD_COLLAPSE_MODE,
   DEFAULT_CARD_COLLAPSE_TIMEOUT,
   DEFAULT_PAGE_TRANSITION,
+  DEFAULT_REFRESH_RATE_MODE,
   DEFAULT_SCROLL_RESET_MODE,
   DEFAULT_SCROLL_RESET_TIMEOUT,
   DEFAULT_SUBJECTS,
@@ -58,10 +59,18 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { buildCsv } from '../../lib/csv';
 import { buildBackup, mergeBackupData, parseBackup } from '../../lib/backup';
 import { formatBaseUrlPreview, normalizeApiKey, testAiConnection } from '../../lib/aiClient';
+import {
+  applyNativeRefreshRateMode,
+  buildRefreshRateOptions,
+  getDisplayInfo,
+  measureFpsOnce,
+  resolveRefreshRateFallback,
+} from '../../lib/displayRefresh';
 import { downloadText } from '../../lib/download';
 import { todayStr } from '../../lib/id';
 import { fmtNum } from '../../lib/format';
 import { isNum } from '../../lib/scoring';
+import { usePageActive } from '../../components/layout/PageTransitionViewport';
 import { Card, PageHeader } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Segmented } from '../../components/ui/Segmented';
@@ -77,7 +86,7 @@ const THEME_MODES = [
 
 const APPEARANCE_TABS = [
   { value: 'theme', label: '主题配色' },
-  { value: 'motion', label: '切页动效' },
+  { value: 'motion', label: '动效与帧率' },
   { value: 'interaction', label: '交互习惯' },
 ];
 
@@ -650,6 +659,7 @@ export default function SettingsPage() {
   const setCardCollapseMode = useAppStore((s) => s.setCardCollapseMode);
   const setCardCollapseTimeoutSec = useAppStore((s) => s.setCardCollapseTimeoutSec);
   const setDockMaterial = useAppStore((s) => s.setDockMaterial);
+  const setRefreshRateMode = useAppStore((s) => s.setRefreshRateMode);
   const setMobileFilterDefault = useAppStore((s) => s.setMobileFilterDefault);
   const setAiTextAfterParse = useAppStore((s) => s.setAiTextAfterParse);
   const setAiAutoAddSubjects = useAppStore((s) => s.setAiAutoAddSubjects);
@@ -674,6 +684,7 @@ export default function SettingsPage() {
   const settingsSection = useUiStore((s) => s.settingsSection);
   const clearSettingsSection = useUiStore((s) => s.clearSettingsSection);
   const theme = useTheme();
+  const isPageActive = usePageActive();
 
   // 两层结构状态（临时 UI 状态，不写入 localStorage；所有顶层卡片默认收起）
   const [openCards, setOpenCards] = useState({
@@ -841,6 +852,49 @@ export default function SettingsPage() {
 
   const currentDockMaterial = settings.dockMaterial || 'liquid';
   const currentDockObj = DOCK_MATERIALS.find((m) => m.key === currentDockMaterial) ?? DOCK_MATERIALS[0];
+  const currentRefreshRateMode = settings.refreshRateMode || DEFAULT_REFRESH_RATE_MODE;
+  const [displayInfo, setDisplayInfo] = useState(() => getDisplayInfo());
+  const [measuredFps, setMeasuredFps] = useState(null);
+  const [samplingFps, setSamplingFps] = useState(false);
+
+  const refreshRateOptions = useMemo(() => buildRefreshRateOptions(displayInfo), [displayInfo]);
+  const refreshRateFallback = useMemo(
+    () => resolveRefreshRateFallback(currentRefreshRateMode, displayInfo),
+    [currentRefreshRateMode, displayInfo],
+  );
+  const activeRefreshValue = useMemo(() => {
+    if (displayInfo.native && refreshRateFallback.matchedMax) return 'max';
+    if (refreshRateOptions.some((o) => o.value === currentRefreshRateMode)) return currentRefreshRateMode;
+    return displayInfo.native ? 'max' : currentRefreshRateMode;
+  }, [displayInfo.native, refreshRateFallback.matchedMax, refreshRateOptions, currentRefreshRateMode]);
+
+  useEffect(() => {
+    if (!isPageActive || !openCards.appearance || appearanceTab !== 'motion') {
+      setSamplingFps(false);
+      return undefined;
+    }
+    setDisplayInfo(getDisplayInfo());
+    const controller = new AbortController();
+    setSamplingFps(true);
+    const delayTimer = window.setTimeout(() => {
+      measureFpsOnce({ durationMs: 900, signal: controller.signal }).then((fps) => {
+        if (controller.signal.aborted) return;
+        setSamplingFps(false);
+        if (fps != null) setMeasuredFps(fps);
+      });
+    }, 150);
+    return () => {
+      window.clearTimeout(delayTimer);
+      controller.abort();
+      setSamplingFps(false);
+    };
+  }, [isPageActive, openCards.appearance, appearanceTab, currentRefreshRateMode]);
+
+  const handleSelectRefreshRate = (nextMode) => {
+    setRefreshRateMode(nextMode);
+    const updated = applyNativeRefreshRateMode(nextMode);
+    setDisplayInfo(updated);
+  };
   const currentMobileFilterDefault = settings.mobileFilterDefault || 'collapsed';
   const currentMobileFilterObj =
     MOBILE_FILTER_MODES.find((m) => m.key === currentMobileFilterDefault) ?? MOBILE_FILTER_MODES[0];
@@ -1131,26 +1185,34 @@ export default function SettingsPage() {
                 />
                 <p className="mt-1.5 text-[11px] text-fg-3">{currentDockObj.desc}</p>
                 {openCards.appearance && (
-                  <div className="relative mt-2.5 flex h-16 items-center justify-center overflow-hidden rounded-2xl border border-line bg-muted/40">
+                  <div className="relative mt-2.5 flex h-[76px] items-center justify-center overflow-hidden rounded-2xl border border-line bg-muted/40">
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 opacity-65"
+                      className="pointer-events-none absolute inset-0 opacity-75"
                       style={{
-                        background: `radial-gradient(circle at 22% 50%, ${theme.accent}44, transparent 42%), radial-gradient(circle at 75% 50%, #F9731638, transparent 40%), repeating-linear-gradient(90deg, ${theme.border} 0 1px, transparent 1px 18px)`,
+                        background: `radial-gradient(circle at 18% 45%, ${theme.accent}52, transparent 42%), radial-gradient(circle at 80% 55%, #F9731644, transparent 40%), linear-gradient(90deg, transparent 0%, ${theme.accent}18 50%, transparent 100%), repeating-linear-gradient(90deg, ${theme.border} 0 1px, transparent 1px 16px)`,
                       }}
                     />
                     <div
                       data-dock-material={currentDockMaterial}
-                      className="dock-shell-bg relative flex h-[46px] w-fit items-center gap-1 px-1.5 py-1 text-[10.5px] font-medium text-fg-2"
+                      className="dock-shell-bg relative flex h-[50px] w-fit items-center gap-1 px-1.5 py-1 text-[10.5px] font-semibold text-fg/85"
                     >
-                      <span className="flex h-full w-13 items-center justify-center rounded-full bg-black/7 text-accent dark:bg-white/12">
+                      <span
+                        className={`relative flex h-[40px] w-[56px] items-center justify-center rounded-full text-accent ${
+                          currentDockMaterial === 'liquid'
+                            ? 'border border-white/85 bg-white/10 shadow-[inset_0_1px_1.5px_rgba(255,255,255,0.9),inset_2px_0_3px_-1px_rgba(56,189,248,0.45),inset_-2px_0_3px_-1px_rgba(251,146,60,0.38),0_4px_12px_-3px_rgba(15,23,42,0.22)] dark:border-white/45 dark:bg-white/[0.04]'
+                            : currentDockMaterial === 'blur'
+                              ? 'border border-white/65 bg-white/25 shadow-[inset_0_1px_1px_rgba(255,255,255,0.7)] dark:border-white/25 dark:bg-white/12'
+                              : 'bg-black/7 dark:bg-white/12'
+                        }`}
+                      >
                         分析
                       </span>
-                      <span className="flex h-full w-13 items-center justify-center rounded-full">总表</span>
-                      <span className="dock-entry-btn mx-0.5 flex h-8 w-11 items-center justify-center rounded-full bg-accent text-on-accent">
-                        <Plus size={15} strokeWidth={2.5} />
+                      <span className="flex h-[40px] w-[56px] items-center justify-center rounded-full">总表</span>
+                      <span className="dock-entry-btn mx-0.5 flex h-[34px] w-[46px] items-center justify-center rounded-full bg-accent text-on-accent">
+                        <Plus size={16} strokeWidth={2.7} />
                       </span>
-                      <span className="flex h-full w-13 items-center justify-center rounded-full">设置</span>
+                      <span className="flex h-[40px] w-[56px] items-center justify-center rounded-full">设置</span>
                     </div>
                   </div>
                 )}
@@ -1201,7 +1263,7 @@ export default function SettingsPage() {
           )}
 
           {appearanceTab === 'motion' && (
-            <div role="tabpanel" aria-label="切页动效" className="space-y-4">
+            <div role="tabpanel" aria-label="动效与帧率" className="space-y-4">
               {/* 页面切换动画 12 套预设 */}
               <div>
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -1255,6 +1317,74 @@ export default function SettingsPage() {
                 <p className="num mt-1.5 text-[11px] text-fg-3">
                   参考系统动画缩放倍率：当前 {currentSpeedObj.scale}x（页面过渡 {currentTransitionMs}ms / 图表动画{' '}
                   {scaledMs(600, currentSpeedObj.scale)}ms）
+                </p>
+              </div>
+
+              {/* 屏幕刷新率（安卓原生硬件切档 + 按需短时 FPS 采样） */}
+              <div
+                data-no-swipe="true"
+                onTouchStart={(e) => e.stopPropagation()}
+                className="border-t border-line pt-3.5"
+              >
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-fg-2">
+                    <Monitor size={14} className="text-accent" />
+                    屏幕刷新率
+                  </span>
+                  <span className="num text-[11px] text-fg-3">
+                    {displayInfo.native
+                      ? `硬件最高 ${displayInfo.maxRate}Hz · 实测 ${measuredFps != null ? `~${measuredFps} FPS` : samplingFps ? '采样中…' : '—'}`
+                      : `当前实测 ${measuredFps != null ? `~${measuredFps} FPS` : samplingFps ? '采样中…' : '—'} · 仅安卓 App 切档`}
+                  </span>
+                </div>
+
+                {refreshRateOptions.length <= 4 ? (
+                  <Segmented
+                    size="sm"
+                    value={activeRefreshValue}
+                    onChange={handleSelectRefreshRate}
+                    options={refreshRateOptions.map((o) => ({ value: o.value, label: o.label }))}
+                    ariaLabel="屏幕刷新率档位"
+                    className="w-full sm:w-auto [&>button]:flex-auto sm:[&>button]:flex-none"
+                  />
+                ) : (
+                  <div
+                    role="group"
+                    aria-label="屏幕刷新率档位"
+                    className="flex flex-wrap items-center gap-1.5"
+                  >
+                    {refreshRateOptions.map((opt) => {
+                      const active = activeRefreshValue === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => handleSelectRefreshRate(opt.value)}
+                          className={`num whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                            active
+                              ? 'border-accent bg-accent-soft text-accent'
+                              : 'border-line bg-surface text-fg-2 hover:bg-muted hover:text-fg'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {refreshRateFallback.missing && (
+                  <p className="mt-2 rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-[11px] leading-relaxed text-warning">
+                    当前设备不支持所选的 {refreshRateFallback.requestedRate}Hz（可能来自其他设备备份），已自动匹配最接近的{' '}
+                    {refreshRateFallback.fallbackRate}Hz。
+                  </p>
+                )}
+
+                <p className="mt-1.5 text-[11px] leading-relaxed text-fg-3">
+                  {displayInfo.native
+                    ? '系统省电模式或全局锁帧优先级高于应用设置；中低端机若发热掉帧可切至 90Hz 或在「主题配色」改用背景模糊底栏。'
+                    : '浏览器端遵循显示器默认刷新率（不做 JS 伪跳帧），此处偏好仅作保存备份并在安卓 App 中生效。'}
                 </p>
               </div>
             </div>
@@ -1844,7 +1974,7 @@ export default function SettingsPage() {
                 <div>
                   <div className="text-xs font-semibold text-danger">清空全部数据</div>
                   <p className="mt-0.5 text-[11px] text-fg-2">
-                    删除所有考试记录并将科目、目标分重置为初始默认值（保留当前外观主题、切页动效、回顶与卡片收纳策略）。
+                    删除所有考试记录并将科目、目标分重置为初始默认值（保留当前外观主题、切页动效、刷新率、回顶与卡片收纳策略）。
                   </p>
                 </div>
                 <Button variant="danger-soft" size="sm" onClick={() => setConfirmClearAll(true)}>

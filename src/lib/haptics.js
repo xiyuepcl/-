@@ -21,3 +21,25 @@ export function triggerLongPressHaptic(isTouch) {
     /* 静默兜底：不支持震动的环境或权限限制下绝不抛错/警告 */
   }
 }
+
+/**
+ * 底部液态玻璃 Dock 触摸拖拽跨槽位时的轻量微震动：
+ * - Capacitor 安卓原生端：优先调用 Haptics.selectionChanged()，不支持/异常时降级 ImpactStyle.Light
+ * - 手机网页端兜底：仅在 isTouch === true 时调用 navigator.vibrate?.(6)
+ * - 桌面端（鼠标拖拽）静默跳过
+ */
+export function triggerDockSelectionHaptic(isTouch) {
+  try {
+    if (Capacitor.isNativePlatform()) {
+      Promise.resolve(Haptics.selectionChanged())
+        .catch(() => Haptics.impact({ style: ImpactStyle.Light }))
+        .catch(() => {});
+      return;
+    }
+    if (isTouch === true && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(6);
+    }
+  } catch {
+    /* 静默兜底：不支持震动的环境或权限限制下绝不抛错/警告 */
+  }
+}
