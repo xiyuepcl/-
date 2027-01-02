@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, Pencil, Plus, StickyNote, Table2 } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { ArrowDown, ArrowUp, ArrowUpDown, Pencil, Plus, StickyNote, Table2, Trash2 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { useUiStore } from '../../store/uiStore';
+import { useMotionScale } from '../../theme/ThemeProvider';
+import { tweenTransition } from '../../theme/motion';
 import { computeExam, getEntry, isNum } from '../../lib/scoring';
 import { fmtNum, fmtPct, subjectCell, totalCell } from '../../lib/format';
 import { filterByType } from '../../lib/series';
@@ -9,7 +12,7 @@ import { Card, EmptyState, PageHeader } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Segmented } from '../../components/ui/Segmented';
 import { TypeBadge } from '../../components/ui/Badge';
-import { Modal } from '../../components/ui/Modal';
+import { ConfirmDialog, Modal } from '../../components/ui/Modal';
 import { ExamDetailModal } from './ExamDetailModal';
 
 const TYPE_FILTERS = [
@@ -52,13 +55,27 @@ function SortIcon({ active, dir }) {
 export default function RecordsPage() {
   const exams = useAppStore((s) => s.exams);
   const subjects = useAppStore((s) => s.subjects);
+  const deleteExam = useAppStore((s) => s.deleteExam);
   const navigate = useUiStore((s) => s.navigate);
+  const toast = useUiStore((s) => s.toast);
+  const motionScale = useMotionScale();
 
   const [typeFilter, setTypeFilter] = useState('all');
   const [sortBy, setSortBy] = useState('date');
   const [sortDir, setSortDir] = useState('desc');
   const [detailExamId, setDetailExamId] = useState(null);
   const [noteExam, setNoteExam] = useState(null);
+  const [pendingDeleteExam, setPendingDeleteExam] = useState(null);
+
+  const handleConfirmDelete = () => {
+    if (!pendingDeleteExam) return;
+    const targetId = pendingDeleteExam.id;
+    setPendingDeleteExam(null);
+    if (detailExamId === targetId) setDetailExamId(null);
+    if (noteExam?.id === targetId) setNoteExam(null);
+    deleteExam(targetId);
+    toast('已删除考试记录');
+  };
 
   const detailExam = useMemo(
     () => (detailExamId ? exams.find((e) => e.id === detailExamId) ?? null : null),
@@ -178,7 +195,7 @@ export default function RecordsPage() {
                   <tr className="bg-muted/60 text-xs font-medium text-fg-2">
                     <th
                       scope="col"
-                      className="sticky left-0 z-20 min-w-[215px] border-b border-line bg-muted/95 px-4 py-3 text-left backdrop-blur-sm"
+                      className="sticky left-0 z-20 min-w-[215px] border-b border-line bg-muted px-4 py-3 text-left"
                     >
                       考试名称
                     </th>
@@ -220,6 +237,9 @@ export default function RecordsPage() {
                         {s.name}
                       </th>
                     ))}
+                    <th scope="col" className="w-16 whitespace-nowrap border-b border-line px-3 py-3 text-center">
+                      操作
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -241,7 +261,7 @@ export default function RecordsPage() {
                       >
                         <th
                           scope="row"
-                          className="sticky left-0 z-10 border-b border-line bg-surface px-4 py-3 text-left font-medium transition-colors group-hover:bg-muted/40"
+                          className="sticky left-0 z-10 border-b border-line bg-surface px-4 py-3 text-left font-medium transition-colors group-hover:bg-muted"
                         >
                           <div className="flex items-center gap-1.5">
                             <span className="max-w-[180px] truncate text-fg">{exam.name}</span>
@@ -297,6 +317,21 @@ export default function RecordsPage() {
                             </td>
                           );
                         })}
+                        <td className="whitespace-nowrap border-b border-line px-2 py-3 text-center">
+                          <button
+                            type="button"
+                            title={`删除「${exam.name}」`}
+                            aria-label={`删除「${exam.name}」的成绩记录`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPendingDeleteExam(exam);
+                            }}
+                            onKeyDown={(e) => e.stopPropagation()}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-danger/[0.06] text-danger/75 transition hover:bg-danger/15 hover:text-danger active:scale-95 active:bg-danger/20 dark:bg-danger/10 dark:text-danger/80 dark:hover:bg-danger/22 dark:hover:text-danger"
+                          >
+                            <Trash2 size={14} aria-hidden="true" />
+                          </button>
+                        </td>
                       </tr>
                     );
                   })}
@@ -305,90 +340,140 @@ export default function RecordsPage() {
             </div>
           </Card>
 
-          {/* 手机竖屏：卡片列表 */}
+          {/* 手机竖屏：卡片列表（底部流式操作栏放置删除按钮，绝不遮挡最后一科分数） */}
           <div className="space-y-3 md:hidden">
-            {rows.map(({ exam, comp }) => {
-              const hasNote = !!exam.note?.trim();
-              const tc = totalCell(comp);
-              const takenSubjects = subjects.filter((s) => !subjectCell(exam, s).empty);
-              return (
-                <Card
-                  key={exam.id}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => setDetailExamId(exam.id)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setDetailExamId(exam.id);
-                    }
-                  }}
-                  className="cursor-pointer p-4 transition active:scale-[0.99]"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate text-[15px] font-semibold text-fg">{exam.name}</span>
-                        {hasNote && (
-                          <button
-                            type="button"
-                            title="查看考后备注"
-                            aria-label={`查看「${exam.name}」的考后备注`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setNoteExam(exam);
-                            }}
-                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent"
-                          >
-                            <StickyNote size={13} />
-                          </button>
-                        )}
-                      </div>
-                      <div className="mt-1 flex items-center gap-2 text-xs text-fg-3">
-                        <TypeBadge type={exam.type} />
-                        <span className="num">{exam.date}</span>
-                      </div>
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <div className="text-base">
-                        <DualScoreCell cell={tc} bold />
-                      </div>
-                      <div className="num mt-0.5 text-[11px] text-fg-3">
-                        得分率 {fmtPct(comp.rate)}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="num mt-2.5 flex items-center gap-3 text-xs text-fg-2">
-                    <span>班排 {isNum(exam.totalRanks?.classRank) ? exam.totalRanks.classRank : '—'}</span>
-                    <span>年排 {isNum(exam.totalRanks?.gradeRank) ? exam.totalRanks.gradeRank : '—'}</span>
-                    <span className="text-fg-3">满分 {fmtNum(comp.fullSum)}</span>
-                  </div>
-
-                  {takenSubjects.length > 0 && (
-                    <div className="mt-3 grid grid-cols-3 gap-1.5 border-t border-line pt-2.5">
-                      {takenSubjects.map((s) => {
-                        const sc = subjectCell(exam, s);
-                        return (
-                          <div key={s.id} className="rounded-lg bg-muted/50 px-2 py-1.5 text-xs">
-                            <div className="text-[11px] text-fg-3">{s.name}</div>
-                            <div className="mt-0.5 text-left">
-                              <span className={`num font-medium ${sc.pending ? 'text-warning' : 'text-fg'}`}>
-                                {sc.main}
-                              </span>
-                              {sc.sub && <span className="num ml-1 text-[10px] text-fg-3">({sc.sub})</span>}
-                            </div>
+            <AnimatePresence initial={false}>
+              {rows.map(({ exam, comp }) => {
+                const hasNote = !!exam.note?.trim();
+                const tc = totalCell(comp);
+                const takenSubjects = subjects.filter((s) => !subjectCell(exam, s).empty);
+                return (
+                  <motion.div
+                    key={exam.id}
+                    initial={false}
+                    exit={{ opacity: 0, height: 0, marginTop: 0, scale: 0.97, overflow: 'hidden' }}
+                    transition={tweenTransition(motionScale, 0.2)}
+                    className="origin-top"
+                  >
+                    <Card
+                      role="button"
+                      tabIndex={0}
+                      data-exam-card={exam.id}
+                      onClick={() => setDetailExamId(exam.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setDetailExamId(exam.id);
+                        }
+                      }}
+                      className="cursor-pointer px-4 pb-2.5 pt-3.5 transition-colors active:bg-muted/35"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-[15px] font-semibold text-fg">{exam.name}</span>
+                            {hasNote && (
+                              <button
+                                type="button"
+                                title="查看考后备注"
+                                aria-label={`查看「${exam.name}」的考后备注`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setNoteExam(exam);
+                                }}
+                                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent"
+                              >
+                                <StickyNote size={13} />
+                              </button>
+                            )}
                           </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </Card>
-              );
-            })}
+                          <div className="mt-1 flex items-center gap-2 text-xs text-fg-3">
+                            <TypeBadge type={exam.type} />
+                            <span className="num">{exam.date}</span>
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <div className="text-base">
+                            <DualScoreCell cell={tc} bold />
+                          </div>
+                          <div className="num mt-0.5 text-[11px] text-fg-3">
+                            得分率 {fmtPct(comp.rate)}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="num mt-2.5 flex items-center gap-3 text-xs text-fg-2">
+                        <span>班排 {isNum(exam.totalRanks?.classRank) ? exam.totalRanks.classRank : '—'}</span>
+                        <span>年排 {isNum(exam.totalRanks?.gradeRank) ? exam.totalRanks.gradeRank : '—'}</span>
+                        <span className="text-fg-3">满分 {fmtNum(comp.fullSum)}</span>
+                      </div>
+
+                      {takenSubjects.length > 0 && (
+                        <div
+                          data-subject-grid={exam.id}
+                          className="mt-3 grid grid-cols-3 gap-1.5 border-t border-line pt-2.5"
+                        >
+                          {takenSubjects.map((s) => {
+                            const sc = subjectCell(exam, s);
+                            return (
+                              <div
+                                key={s.id}
+                                data-subject-cell={s.id}
+                                className="rounded-lg bg-muted/50 px-2 py-1.5 text-xs"
+                              >
+                                <div className="text-[11px] text-fg-3">{s.name}</div>
+                                <div className="mt-0.5 text-left">
+                                  <span className={`num font-medium ${sc.pending ? 'text-warning' : 'text-fg'}`}>
+                                    {sc.main}
+                                  </span>
+                                  {sc.sub && <span className="num ml-1 text-[10px] text-fg-3">({sc.sub})</span>}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* 底部流式操作栏：与科目网格保持约 10px 紧凑间距，绝不遮挡任何学科分数 */}
+                      <div className="mt-2.5 flex items-center justify-end border-t border-line/60 pt-2">
+                        <button
+                          type="button"
+                          data-delete-btn={exam.id}
+                          aria-label={`删除「${exam.name}」的成绩记录`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPendingDeleteExam(exam);
+                          }}
+                          onKeyDown={(e) => e.stopPropagation()}
+                          className="inline-flex h-7 items-center gap-1 rounded-lg bg-danger/[0.07] px-2.5 text-xs font-medium text-danger/80 transition hover:bg-danger/15 hover:text-danger active:scale-[0.97] active:bg-danger/20 dark:bg-danger/12 dark:text-danger/85 dark:hover:bg-danger/22 dark:hover:text-danger"
+                        >
+                          <Trash2 size={13} aria-hidden="true" />
+                          <span>删除</span>
+                        </button>
+                      </div>
+                    </Card>
+                  </motion.div>
+                );
+              })}
+            </AnimatePresence>
           </div>
         </>
       )}
+
+      {/* 删除考试记录二次确认弹窗（移动端卡片与桌面端表格共用） */}
+      <ConfirmDialog
+        open={!!pendingDeleteExam}
+        danger
+        title="确认删除考试记录？"
+        message={
+          pendingDeleteExam
+            ? `确认删除「${pendingDeleteExam.name}」（${pendingDeleteExam.date}）的成绩记录？删除后无法恢复。`
+            : ''
+        }
+        confirmText="确认删除"
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setPendingDeleteExam(null)}
+      />
 
       {/* 考试详情弹窗 */}
       <ExamDetailModal

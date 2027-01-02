@@ -6,6 +6,7 @@ import { AppShell } from './components/layout/AppShell';
 import { PageTransitionViewport } from './components/layout/PageTransitionViewport';
 import { Toaster } from './components/ui/Toaster';
 import { useAppStore } from './store/useAppStore';
+import { DEFAULT_PAGE_TRANSITION } from './store/defaults';
 import { useUiStore } from './store/uiStore';
 import { popOverlayCloser } from './lib/backStack';
 import DashboardPage from './features/dashboard/DashboardPage';
@@ -23,7 +24,7 @@ const PAGES = {
 
 function AppContent() {
   const page = useUiStore((s) => s.page);
-  const pageTransition = useAppStore((s) => s.settings.pageTransition) || 'slide';
+  const pageTransition = useAppStore((s) => s.settings.pageTransition) || DEFAULT_PAGE_TRANSITION;
   const motionScale = useMotionScale();
 
   return (

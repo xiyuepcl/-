@@ -65,13 +65,28 @@ export function ThemeProvider({ children }) {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', value.bg);
     try {
       const isLightSurface = getContrastText(value.surface) === '#111827';
-      window.AndroidSystemBars?.setAppearance?.(isLightSurface);
+      if (typeof window.AndroidSystemBars?.setSystemBars === 'function') {
+        window.AndroidSystemBars.setSystemBars(isLightSurface, value.bg);
+      } else {
+        window.AndroidSystemBars?.setAppearance?.(isLightSurface);
+      }
     } catch {
       /* 非安卓 WebView 环境忽略 */
     }
     first.current = false;
-    const id = requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('theme-switching')));
-    return () => cancelAnimationFrame(id);
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        raf2 = 0;
+        root.classList.remove('theme-switching');
+      });
+    });
+    return () => {
+      if (raf1) cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+      root.classList.remove('theme-switching');
+    };
   }, [value]);
 
   return <ThemeCtx.Provider value={value}>{children}</ThemeCtx.Provider>;

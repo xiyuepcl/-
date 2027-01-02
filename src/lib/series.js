@@ -172,15 +172,23 @@ export function buildRadarCompare({ mode, selectedExam, prevExam, exams, subject
   if (mode === 'target') {
     const rates = {};
     const details = {};
+    let hasAnyTarget = false;
     for (const s of subjects) {
       const t = targets?.[s.id];
       if (isNum(t) && s.fullMark > 0) {
         rates[s.id] = t / s.fullMark;
         details[s.id] = `目标${fmtNum(t)}`;
+        hasAnyTarget = true;
       } else {
         rates[s.id] = null;
         details[s.id] = null;
       }
+    }
+    if (!hasAnyTarget) {
+      return {
+        compare: null,
+        notice: '尚未在设置页配置任何科目的目标分，暂无法叠加目标参考线。',
+      };
     }
     return {
       compare: { label: '目标得分率', subtitle: '目标得分率', rates, details, missingText: '未设目标' },

@@ -10,10 +10,15 @@ import {
   DOCK_MATERIAL_KEYS,
   MOBILE_FILTER_MODE_KEYS,
   PAGE_TRANSITION_KEYS,
+  CARD_COLLAPSE_MODE_KEYS,
+  CARD_COLLAPSE_TIMEOUTS,
+  SCROLL_RESET_MODE_KEYS,
+  SCROLL_RESET_TIMEOUTS,
   emptyDeletions,
 } from './defaults';
 import { loadState, saveState } from './storage';
 import { normalizeState } from './normalize';
+import { useUiStore } from './uiStore';
 import { mergeBackupData } from '../lib/backup';
 import { normalizeHex } from '../theme/palette';
 import { ANIMATION_SPEED_KEYS } from '../theme/motion';
@@ -26,10 +31,28 @@ const builtinOrder = (id) => {
 
 const pick = (s) => ({ subjects: s.subjects, exams: s.exams, settings: s.settings, meta: s.meta });
 let timer = 0;
+let lastSaveWarnTs = 0;
+const persistNow = () => {
+  const ok = saveState(pick(useAppStore.getState()));
+  if (!ok) {
+    const now = Date.now();
+    if (now - lastSaveWarnTs > 5000) {
+      lastSaveWarnTs = now;
+      try {
+        useUiStore
+          .getState()
+          .toast('本地存储空间不足，数据保存失败，请尽快导出 JSON 备份', 'error');
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  return ok;
+};
 const flushSave = () => {
   clearTimeout(timer);
   timer = 0;
-  saveState(pick(useAppStore.getState()));
+  return persistNow();
 };
 
 export const useAppStore = create((set, get) => ({
@@ -79,6 +102,28 @@ export const useAppStore = create((set, get) => ({
   setPageTransition: (pageTransition) => {
     if (!PAGE_TRANSITION_KEYS.includes(pageTransition)) return;
     set((s) => ({ settings: { ...s.settings, pageTransition, pageTransitionV2: true } }));
+    flushSave();
+  },
+  setScrollResetMode: (scrollResetMode) => {
+    if (!SCROLL_RESET_MODE_KEYS.includes(scrollResetMode)) return;
+    set((s) => ({ settings: { ...s.settings, scrollResetMode } }));
+    flushSave();
+  },
+  setScrollResetTimeoutSec: (sec) => {
+    const n = Number(sec);
+    if (!SCROLL_RESET_TIMEOUTS.includes(n)) return;
+    set((s) => ({ settings: { ...s.settings, scrollResetTimeoutSec: n } }));
+    flushSave();
+  },
+  setCardCollapseMode: (cardCollapseMode) => {
+    if (!CARD_COLLAPSE_MODE_KEYS.includes(cardCollapseMode)) return;
+    set((s) => ({ settings: { ...s.settings, cardCollapseMode } }));
+    flushSave();
+  },
+  setCardCollapseTimeoutSec: (sec) => {
+    const n = Number(sec);
+    if (!CARD_COLLAPSE_TIMEOUTS.includes(n)) return;
+    set((s) => ({ settings: { ...s.settings, cardCollapseTimeoutSec: n } }));
     flushSave();
   },
   setDockMaterial: (dockMaterial) => {
@@ -139,7 +184,17 @@ export const useAppStore = create((set, get) => ({
       return { subjects: list, meta: { ...s.meta, deletions: { ...s.meta.deletions, subjects: subjDel } } };
     });
   },
-  updateSubject: (id, patch) => set((s) => ({ subjects: s.subjects.map((x) => (x.id === id ? { ...x, ...patch } : x)) })),
+  updateSubject: (id, patch) =>
+    set((s) => {
+      if (typeof patch?.name === 'string') {
+        const clean = patch.name.trim();
+        if (!clean || s.subjects.some((x) => x.id !== id && x.name.trim() === clean)) {
+          return s;
+        }
+        patch = { ...patch, name: clean };
+      }
+      return { subjects: s.subjects.map((x) => (x.id === id ? { ...x, ...patch } : x)) };
+    }),
   // 彻底删除：同时清除所有历史考试中该科的成绩与满分快照
   deleteSubject: (id) =>
     set((s) => {
@@ -170,15 +225,26 @@ export const useAppStore = create((set, get) => ({
     set((s) => {
       const idx = s.exams.findIndex((e) => e.id === exam.id);
       const next = { ...exam, updatedAt: t, createdAt: exam.createdAt || t };
-      return { exams: idx >= 0 ? s.exams.map((e, i) => (i === idx ? next : e)) : [...s.exams, next] };
+      let meta = s.meta;
+      if (s.meta?.deletions?.exams && exam.id in s.meta.deletions.exams) {
+        const examsDel = { ...s.meta.deletions.exams };
+        delete examsDel[exam.id];
+        meta = { ...s.meta, deletions: { ...s.meta.deletions, exams: examsDel } };
+      }
+      return {
+        exams: idx >= 0 ? s.exams.map((e, i) => (i === idx ? next : e)) : [...s.exams, next],
+        meta,
+      };
     });
   },
-  deleteExam: (id) =>
+  deleteExam: (id) => {
     set((s) => ({
       exams: s.exams.filter((e) => e.id !== id),
       // 删除墓碑：防止已删记录被旧备份“复活”
       meta: { ...s.meta, deletions: { ...s.meta.deletions, exams: { ...s.meta.deletions.exams, [id]: nowISO() } } },
-    })),
+    }));
+    flushSave();
+  },
 
   // ---------- 数据维护 ----------
   clearSampleExams: () => {
@@ -198,6 +264,10 @@ export const useAppStore = create((set, get) => ({
         customPalette: s.settings.customPalette,
         animationSpeed: s.settings.animationSpeed,
         pageTransition: s.settings.pageTransition,
+        scrollResetMode: s.settings.scrollResetMode,
+        scrollResetTimeoutSec: s.settings.scrollResetTimeoutSec,
+        cardCollapseMode: s.settings.cardCollapseMode,
+        cardCollapseTimeoutSec: s.settings.cardCollapseTimeoutSec,
         dockMaterial: s.settings.dockMaterial,
         mobileFilterDefault: s.settings.mobileFilterDefault,
         aiTextAfterParse: s.settings.aiTextAfterParse,
@@ -218,7 +288,7 @@ export const useAppStore = create((set, get) => ({
 useAppStore.subscribe((s, prev) => {
   if (s.subjects === prev.subjects && s.exams === prev.exams && s.settings === prev.settings && s.meta === prev.meta) return;
   clearTimeout(timer);
-  timer = setTimeout(() => saveState(pick(useAppStore.getState())), 150);
+  timer = setTimeout(() => persistNow(), 150);
 });
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', flushSave);

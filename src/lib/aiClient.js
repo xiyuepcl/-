@@ -2,15 +2,28 @@
 import { DEFAULT_AI_CONFIG } from '../store/aiConfigStore';
 import { isValidDateStr, todayStr } from './id';
 
-const BALANCE_RE = /insufficient[_\s-]?(balance|quota)|余额|欠费|额度|balance|quota|arrears|billing/i;
+const BALANCE_RE =
+  /insufficient[_\s-]?(balance|quota)|余额|欠费|额度|\b(balance|quota|arrears|billing)\b/i;
 const AUTH_RE = /invalid[_\s-]?api[_\s-]?key|unauthorized|authentication|incorrect api key|invalid token|密钥/i;
 
-/** 清洗 Base URL 末尾多余斜杠并安全拼接 /chat/completions */
-export function normalizeBaseUrl(rawUrl) {
+/** 仅用于 UI 预览拼接 /chat/completions，绝不抛错 */
+export function formatBaseUrlPreview(rawUrl) {
   const cleaned = String(rawUrl ?? '').trim().replace(/\/+$/, '');
   const base = cleaned || DEFAULT_AI_CONFIG.baseUrl;
   if (/\/chat\/completions$/i.test(base)) return base;
   return `${base}/chat/completions`;
+}
+
+/** 清洗 Base URL 末尾多余斜杠、校验 http(s):// 协议并安全拼接 /chat/completions */
+export function normalizeBaseUrl(rawUrl) {
+  const endpoint = formatBaseUrlPreview(rawUrl);
+  if (!/^https?:\/\/[^/\s]+/i.test(endpoint)) {
+    throw new AiClientError(
+      'invalid_url',
+      'API Base URL 必须以 https:// 或 http:// 开头（防止密钥被误发往本站）。',
+    );
+  }
+  return endpoint;
 }
 
 /** 清洗 API Key 首尾空白及用户可能误粘的 Bearer 前缀 */
@@ -99,9 +112,22 @@ export function classifyAiError({ err, status, bodyText, bodyJson, timedOut, tim
   };
 }
 
-async function callChatCompletions({ endpoint, apiKey, body, timeoutSec }) {
+async function callChatCompletions({ endpoint, apiKey, body, timeoutSec, signal: externalSignal }) {
   const controller = new AbortController();
   let timedOut = false;
+  let abortedByCaller = false;
+
+  const onExternalAbort = () => {
+    abortedByCaller = true;
+    controller.abort();
+  };
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      throw new AiClientError('aborted', '请求已取消');
+    }
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
@@ -131,18 +157,29 @@ async function callChatCompletions({ endpoint, apiKey, body, timeoutSec }) {
       throw new AiClientError(info.kind, info.message, res.status);
     }
 
-    return bodyJson ?? {};
+    if (!bodyJson || typeof bodyJson !== 'object') {
+      throw new AiClientError(
+        'invalid_response',
+        '接口返回内容不是有效的 JSON（可能是地址填错返回了网页），请核对 API Base URL。',
+      );
+    }
+
+    return bodyJson;
   } catch (err) {
     if (err instanceof AiClientError) throw err;
+    if (abortedByCaller) {
+      throw new AiClientError('aborted', '请求已取消');
+    }
     const info = classifyAiError({ err, timedOut, timeoutSec });
     throw new AiClientError(info.kind, info.message);
   } finally {
     clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
   }
 }
 
 /** 发送极简测试请求验证连通性与密钥状态 */
-export async function testAiConnection({ baseUrl, model, apiKey }) {
+export async function testAiConnection({ baseUrl, model, apiKey, signal }) {
   const key = normalizeApiKey(apiKey);
   if (!key) {
     throw new AiClientError('auth', '请先填写 API Key');
@@ -155,6 +192,7 @@ export async function testAiConnection({ baseUrl, model, apiKey }) {
     endpoint,
     apiKey: key,
     timeoutSec: 15,
+    signal,
     body: {
       model: modelName,
       messages: [{ role: 'user', content: 'ping' }],
@@ -162,6 +200,13 @@ export async function testAiConnection({ baseUrl, model, apiKey }) {
       temperature: 0,
     },
   });
+
+  if (!Array.isArray(data?.choices) && typeof data?.id !== 'string') {
+    throw new AiClientError(
+      'invalid_response',
+      '接口返回格式不符合 OpenAI 兼容协议（缺少 choices 字段），请检查 API Base URL。',
+    );
+  }
 
   return {
     ok: true,
@@ -281,12 +326,15 @@ export function extractJsonObject(rawContent) {
   const direct = tryParse(text);
   if (direct) return direct;
 
-  // 截取最外层平衡的 { ... }
-  const start = text.indexOf('{');
-  if (start >= 0) {
+  // 依次扫描所有平衡的 { ... }，避免前置说明文字里的 {...} 解析失败后提前中止
+  let searchFrom = 0;
+  while (searchFrom < text.length) {
+    const start = text.indexOf('{', searchFrom);
+    if (start < 0) break;
     let depth = 0;
     let inStr = false;
     let escaped = false;
+    let matchedEnd = -1;
     for (let i = start; i < text.length; i++) {
       const ch = text[i];
       if (inStr) {
@@ -300,11 +348,17 @@ export function extractJsonObject(rawContent) {
       else if (ch === '}') {
         depth--;
         if (depth === 0) {
-          const sliced = tryParse(text.slice(start, i + 1));
-          if (sliced) return sliced;
+          matchedEnd = i;
           break;
         }
       }
+    }
+    if (matchedEnd > start) {
+      const sliced = tryParse(text.slice(start, matchedEnd + 1));
+      if (sliced) return sliced;
+      searchFrom = matchedEnd + 1;
+    } else {
+      searchFrom = start + 1;
     }
   }
 
@@ -392,9 +446,13 @@ export function mapAiResultToDraft(
     filledKeys.push('name');
   }
 
-  // 若原文未提日期或日期非法，规范回退至当天 YYYY-MM-DD
-  draftPatch.date = normalizeAiDate(parsed?.date, today);
-  filledKeys.push('date');
+  // 仅当原文明确提取出合法日期时才写入 patch，避免编辑旧考或用户已选日期被静默覆写为今天
+  const extractedDate = normalizeAiDate(parsed?.date, null);
+  const dateExtracted = Boolean(extractedDate);
+  if (extractedDate) {
+    draftPatch.date = extractedDate;
+    filledKeys.push('date');
+  }
 
   if (['major', 'weekly', 'quiz'].includes(parsed?.type)) {
     draftPatch.type = parsed.type;
@@ -521,7 +579,7 @@ export function mapAiResultToDraft(
     throw new AiClientError('empty', '未从文本中识别到有效的考试或科目成绩信息，请检查文本内容。');
   }
 
-  return { draftPatch, filledKeys, pendingNewSubjects };
+  return { draftPatch, filledKeys, pendingNewSubjects, dateExtracted };
 }
 
 /**
@@ -537,6 +595,7 @@ export async function parseExamTextWithAi({
   apiKey,
   today = todayStr(),
   autoAddSubjects = false,
+  signal,
 }) {
   const key = normalizeApiKey(apiKey);
   if (!key) {
@@ -562,6 +621,7 @@ export async function parseExamTextWithAi({
       endpoint,
       apiKey: key,
       timeoutSec: 45,
+      signal,
       body: {
         model: modelName,
         messages,
@@ -582,6 +642,7 @@ export async function parseExamTextWithAi({
       endpoint,
       apiKey: key,
       timeoutSec: 45,
+      signal,
       body: {
         model: modelName,
         messages,

@@ -13,6 +13,10 @@ import {
   LEGACY_PAGE_TRANSITION_MAP,
   MOBILE_FILTER_MODE_KEYS,
   PAGE_TRANSITION_KEYS,
+  CARD_COLLAPSE_MODE_KEYS,
+  CARD_COLLAPSE_TIMEOUTS,
+  SCROLL_RESET_MODE_KEYS,
+  SCROLL_RESET_TIMEOUTS,
 } from './defaults';
 import { isValidDateStr, nowISO, todayStr } from '../lib/id';
 
@@ -53,7 +57,7 @@ export function normalizeSubjects(list) {
       scaled: !!s.scaled,
     });
   }
-  return out;
+  return out.length > 0 ? out : cloneDefaultSubjects();
 }
 
 export function normalizeEntry(e) {
@@ -141,6 +145,16 @@ export function normalizeSettings(s) {
     light: normalizePaletteMode(s.customPalette?.light),
     dark: normalizePaletteMode(s.customPalette?.dark),
   };
+  const rawScrollTimeout = toNum(s.scrollResetTimeoutSec);
+  const scrollResetTimeoutSec =
+    rawScrollTimeout != null && SCROLL_RESET_TIMEOUTS.includes(rawScrollTimeout)
+      ? rawScrollTimeout
+      : d.scrollResetTimeoutSec;
+  const rawCollapseTimeout = toNum(s.cardCollapseTimeoutSec);
+  const cardCollapseTimeoutSec =
+    rawCollapseTimeout != null && CARD_COLLAPSE_TIMEOUTS.includes(rawCollapseTimeout)
+      ? rawCollapseTimeout
+      : d.cardCollapseTimeoutSec;
   return {
     themeMode: ['light', 'dark', 'system'].includes(s.themeMode) ? s.themeMode : d.themeMode,
     accent,
@@ -149,6 +163,10 @@ export function normalizeSettings(s) {
     animationSpeed: ANIMATION_SPEED_KEYS.includes(s.animationSpeed) ? s.animationSpeed : d.animationSpeed,
     pageTransition: normalizePageTransition(s, d.pageTransition),
     pageTransitionV2: true,
+    scrollResetMode: SCROLL_RESET_MODE_KEYS.includes(s.scrollResetMode) ? s.scrollResetMode : d.scrollResetMode,
+    scrollResetTimeoutSec,
+    cardCollapseMode: CARD_COLLAPSE_MODE_KEYS.includes(s.cardCollapseMode) ? s.cardCollapseMode : d.cardCollapseMode,
+    cardCollapseTimeoutSec,
     dockMaterial: DOCK_MATERIAL_KEYS.includes(s.dockMaterial) ? s.dockMaterial : d.dockMaterial,
     mobileFilterDefault: MOBILE_FILTER_MODE_KEYS.includes(s.mobileFilterDefault) ? s.mobileFilterDefault : d.mobileFilterDefault,
     aiTextAfterParse: AI_TEXT_AFTER_PARSE_KEYS.includes(s.aiTextAfterParse) ? s.aiTextAfterParse : d.aiTextAfterParse,

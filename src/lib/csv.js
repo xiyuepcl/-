@@ -4,7 +4,11 @@ import { computeExam, getEntry, getFullMark, isNum, sortExamsAsc } from './scori
 import { fmtNum, fmtPct } from './format';
 
 const cell = (v) => {
-  const s = v == null ? '' : String(v);
+  let s = v == null ? '' : String(v);
+  // 防 Excel/WPS 公式解析乱码（如 "-12 失误" 变 #NAME?）及 CSV 公式注入；纯数字/负数保留原样
+  if (s && /^[=+\-@\t\r]/.test(s) && !/^[+-]?\d+(\.\d+)?$/.test(s.trim())) {
+    s = `'${s}`;
+  }
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 const n = (v) => (isNum(v) ? fmtNum(v) : '');

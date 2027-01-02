@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { buildDropletDisplacementMap } from '../lib/dropletDisplacement';
-import { subscribeSwipeDock } from '../lib/swipeDockBridge';
+import { dispatchScrollTopRequest, subscribeSwipeDock } from '../lib/swipeDockBridge';
 import { useUiStore } from '../store/uiStore';
 
 const REGULAR_KEYS = ['dashboard', 'records', 'settings'];
@@ -360,67 +360,102 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
       const rawDt = Math.min(0.032, Math.max(0.001, (now - p.lastTs) / 1000));
       p.lastTs = now;
       const speedFactor = 1 / clamp(motionScaleRef.current || 1, 0.4, 2);
-      const dt = rawDt * speedFactor;
+      const totalDt = rawDt * speedFactor;
+      const subSteps = Math.max(1, Math.min(8, Math.ceil(totalDt / 0.016)));
+      const dt = totalDt / subSteps;
 
       const layout = layoutRef.current;
       const pt = pointerRef.current;
+      let targetStretch = 0;
 
-      // X 轴二阶阻尼弹簧
-      const kX = pt.dragging ? 640 : 480;
-      const dX = pt.dragging ? 42 : 34;
-      const aX = (p.targetX - p.x) * kX - p.vx * dX;
-      p.vx += aX * dt;
-      p.x += p.vx * dt;
+      // 子步长防发散积分（增强 0.5x 低帧率下拆成 <=16ms 子步，60fps 1.0x 时仅 1 步，手感 100% 一致）
+      for (let s = 0; s < subSteps; s += 1) {
+        // X 轴二阶阻尼弹簧
+        const kX = pt.dragging ? 640 : 480;
+        const dX = pt.dragging ? 42 : 34;
+        const aX = (p.targetX - p.x) * kX - p.vx * dX;
+        p.vx += aX * dt;
+        p.x += p.vx * dt;
 
-      // 高速甩动时再次硬钳制在 [minX - 5, maxX + 5]
-      if (layout.ready) {
-        const hardMin = layout.minX - EDGE_MAX_OFFSET;
-        const hardMax = layout.maxX + EDGE_MAX_OFFSET;
-        if (p.x < hardMin) {
-          p.x = hardMin;
-          if (p.vx < 0) p.vx = 0;
-        } else if (p.x > hardMax) {
-          p.x = hardMax;
-          if (p.vx > 0) p.vx = 0;
+        // 高速甩动时再次硬钳制在 [minX - 5, maxX + 5]
+        if (layout.ready) {
+          const hardMin = layout.minX - EDGE_MAX_OFFSET;
+          const hardMax = layout.maxX + EDGE_MAX_OFFSET;
+          if (p.x < hardMin) {
+            p.x = hardMin;
+            if (p.vx < 0) p.vx = 0;
+          } else if (p.x > hardMax) {
+            p.x = hardMax;
+            if (p.vx > 0) p.vx = 0;
+          }
         }
+
+        // 扩张度弹簧 (0 -> 1)
+        const kE = p.targetExpand > 0.5 ? 520 : 460;
+        const dE = p.targetExpand > 0.5 ? 30 : 32;
+        const aE = (p.targetExpand - p.expand) * kE - p.vExpand * dE;
+        p.vExpand += aE * dt;
+        p.expand += p.vExpand * dt;
+
+        // 速度微拉伸弹簧
+        targetStretch = pt.dragging
+          ? Math.min(Math.abs(p.vx / 60) * 0.002 * 2.2, 0.08)
+          : Math.min(Math.abs(p.vx / 60) * 0.002 * 1.4, 0.055);
+        const aS = (targetStretch - p.stretch) * 420 - p.vStretch * 28;
+        p.vStretch += aS * dt;
+        p.stretch += p.vStretch * dt;
+
+        // 目标为 [ + ] 时的静止尺寸与底托融合权重（临界阻尼，无过冲）
+        const aB = (p.targetEntryBlend - p.entryBlend) * 620 - p.vEntryBlend * 50;
+        p.vEntryBlend += aB * dt;
+        p.entryBlend += p.vEntryBlend * dt;
+
+        // 液滴汇入蓝色 [ + ] 按钮瞬间触发一次极克制的弹性落位反馈（scale 1 -> 1.03 -> 1）
+        if (
+          p.entryMergePending &&
+          p.targetEntryBlend > 0.5 &&
+          p.targetExpand < 0.5 &&
+          p.expand <= 0.22 &&
+          layout.centers.entry != null &&
+          Math.abs(p.x - layout.centers.entry) < 10
+        ) {
+          p.entryMergePending = false;
+          p.vEntryBump = 1.35;
+        }
+
+        const aBump = -p.entryBump * 520 - p.vEntryBump * 28;
+        p.vEntryBump += aBump * dt;
+        p.entryBump += p.vEntryBump * dt;
       }
 
-      // 扩张度弹簧 (0 -> 1)
-      const kE = p.targetExpand > 0.5 ? 520 : 460;
-      const dE = p.targetExpand > 0.5 ? 30 : 32;
-      const aE = (p.targetExpand - p.expand) * kE - p.vExpand * dE;
-      p.vExpand += aE * dt;
-      p.expand += p.vExpand * dt;
-
-      // 速度微拉伸弹簧
-      const targetStretch = pt.dragging
-        ? Math.min(Math.abs(p.vx / 60) * 0.002 * 2.2, 0.08)
-        : Math.min(Math.abs(p.vx / 60) * 0.002 * 1.4, 0.055);
-      const aS = (targetStretch - p.stretch) * 420 - p.vStretch * 28;
-      p.vStretch += aS * dt;
-      p.stretch += p.vStretch * dt;
-
-      // 目标为 [ + ] 时的静止尺寸与底托融合权重（临界阻尼，无过冲）
-      const aB = (p.targetEntryBlend - p.entryBlend) * 620 - p.vEntryBlend * 50;
-      p.vEntryBlend += aB * dt;
-      p.entryBlend += p.vEntryBlend * dt;
-
-      // 液滴汇入蓝色 [ + ] 按钮瞬间触发一次极克制的弹性落位反馈（scale 1 -> 1.03 -> 1）
+      // 有限值安全兜底：防止极端异常数值造成 rAF 死循环
       if (
-        p.entryMergePending &&
-        p.targetEntryBlend > 0.5 &&
-        p.targetExpand < 0.5 &&
-        p.expand <= 0.22 &&
-        layout.centers.entry != null &&
-        Math.abs(p.x - layout.centers.entry) < 10
+        !Number.isFinite(p.x) ||
+        !Number.isFinite(p.vx) ||
+        !Number.isFinite(p.expand) ||
+        !Number.isFinite(p.vExpand) ||
+        !Number.isFinite(p.stretch) ||
+        !Number.isFinite(p.vStretch) ||
+        !Number.isFinite(p.entryBlend) ||
+        !Number.isFinite(p.vEntryBlend) ||
+        !Number.isFinite(p.entryBump) ||
+        !Number.isFinite(p.vEntryBump)
       ) {
+        p.x = Number.isFinite(p.targetX) ? p.targetX : layout.minX || 0;
+        p.vx = 0;
+        p.expand = p.targetExpand;
+        p.vExpand = 0;
+        p.stretch = 0;
+        p.vStretch = 0;
+        p.entryBlend = p.targetEntryBlend;
+        p.vEntryBlend = 0;
+        p.entryBump = 0;
+        p.vEntryBump = 0;
         p.entryMergePending = false;
-        p.vEntryBump = 1.35;
+        p.rafId = 0;
+        applyDom();
+        return;
       }
-
-      const aBump = -p.entryBump * 520 - p.vEntryBump * 28;
-      p.vEntryBump += aBump * dt;
-      p.entryBump += p.vEntryBump * dt;
 
       applyDom();
 
@@ -935,6 +970,7 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
           p.targetEntryBlend = toEntry ? 1 : 0;
           p.entryMergePending = toEntry;
           startLoop();
+          dispatchScrollTopRequest(startKey);
         } else {
           // 短按切换至目标项 -> 维持总时长 ~190ms 连续流动脉冲后回缩/融进
           if (layout.centers[startKey] != null) {
@@ -962,7 +998,10 @@ export function useLiquidDockPhysics({ page, navigate, material, motionScale }) 
       if (pointerRef.current.ignoreNextClick) return;
       if (useUiStore.getState().transitionLock === 'swipe' || swipeOverrideRef.current.active) return;
       if (e && e.detail !== 0) return;
-      if (key === pageRef.current) return;
+      if (key === pageRef.current) {
+        dispatchScrollTopRequest(key);
+        return;
+      }
       const layout = layoutRef.current;
       const p = physicsRef.current;
       const toEntry = key === 'entry';

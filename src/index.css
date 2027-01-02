@@ -54,15 +54,11 @@
     'Noto Sans SC', sans-serif;
 }
 
-html {
-  scrollbar-gutter: stable;
-}
-
 html,
 body,
 #root {
   height: 100%;
-  overflow: hidden;
+  overflow: clip;
 }
 
 body {
@@ -88,7 +84,7 @@ body {
 
 @layer components {
   .field {
-    @apply h-10 w-full rounded-xl border border-line bg-surface px-3 text-base text-fg outline-none transition placeholder:text-fg-3 focus:border-accent focus:ring-2 focus:ring-accent-soft md:text-sm;
+    @apply h-10 w-full rounded-xl border border-line bg-surface px-3 text-base text-fg outline-none transition-[border-color,box-shadow,background-color] placeholder:text-fg-3 focus:border-accent focus:ring-2 focus:ring-accent-soft md:text-sm;
     transition-duration: calc(150ms * var(--motion-scale, 1));
   }
   .field-error {
@@ -148,6 +144,64 @@ input[type='date']::-webkit-calendar-picker-indicator {
   .ui-collapse,
   .ui-collapse[data-open='true'] {
     transition: none;
+  }
+}
+
+/* 自动收纳第 0 帧瞬收：临时禁绝折叠高度、透明度与箭头旋转过渡，下一帧移除恢复手动动画 */
+.no-collapse-transition .ui-collapse,
+.no-collapse-transition .ui-collapse[data-open='true'],
+.no-collapse-transition .ui-collapse-chevron,
+[data-no-collapse='true'] .ui-collapse,
+[data-no-collapse='true'] .ui-collapse[data-open='true'],
+[data-no-collapse='true'] .ui-collapse-chevron {
+  transition: none !important;
+}
+
+/* ==================== 设置卡片内部 Tab 固定动效（不随切页动效/动画速度变化） ==================== */
+.card-tab-pill {
+  will-change: transform;
+  transition: transform 240ms cubic-bezier(0.22, 1.15, 0.36, 1);
+}
+
+.card-tab-panel-fwd {
+  will-change: transform, opacity;
+  animation: card-tab-in-fwd 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.card-tab-panel-bwd {
+  will-change: transform, opacity;
+  animation: card-tab-in-bwd 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes card-tab-in-fwd {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes card-tab-in-bwd {
+  from {
+    opacity: 0;
+    transform: translate3d(-18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-tab-pill {
+    transition: none;
+  }
+  .card-tab-panel-fwd,
+  .card-tab-panel-bwd {
+    animation: none;
   }
 }
 
@@ -355,7 +409,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   min-height: 0;
   width: 100%;
   min-width: 0;
-  overflow: hidden;
+  overflow: clip;
   background-color: var(--bg);
 }
 
@@ -387,7 +441,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   height: 100%;
   min-height: 100%;
   background-color: var(--bg);
-  overflow: hidden;
+  overflow: clip;
 }
 
 .pt-pane-idle {
@@ -417,6 +471,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   width: 100%;
   overflow-y: auto;
   overflow-x: hidden;
+  scrollbar-gutter: stable;
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
 }
@@ -440,7 +495,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
 }
 
 .pt-slot-exit {
-  overflow: hidden;
+  overflow: clip;
   pointer-events: none;
 }
 
@@ -927,17 +982,22 @@ input[type='date']::-webkit-calendar-picker-indicator {
   }
 }
 
-/* 10. 灵动错峰（control-spring）：旧页轻淡出后，新页卡片自上而下依次弹簧弹入 */
+/* 10. 灵动错峰（control-spring）：旧页轻淡出后，标题纯淡入、新页卡片自上而下依次轻盈位移入场（零缩放、零 will-change 残留抖动） */
 .pt-cs-exit {
-  animation: pt-cs-exit var(--pt-cs-exit, 110ms) ease-out both;
+  animation: pt-cs-exit var(--pt-cs-exit, 95ms) ease-out both;
+}
+.pt-cs-enter:not(.pt-cs-whole-enter) {
+  will-change: auto;
+}
+.pt-cs-head {
+  animation: pt-cs-head-in var(--pt-duration, 360ms) cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .pt-cs-item {
-  will-change: transform, opacity;
-  animation: pt-cs-item-in var(--pt-duration, 360ms) cubic-bezier(0.22, 1.18, 0.36, 1) both;
+  animation: pt-cs-item-in var(--pt-duration, 360ms) cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .pt-cs-whole-enter {
-  animation: pt-cs-item-in var(--pt-duration, 360ms) cubic-bezier(0.22, 1.18, 0.36, 1)
-    var(--pt-cs-base-delay, 38ms) both;
+  animation: pt-cs-item-in var(--pt-duration, 360ms) cubic-bezier(0.22, 1, 0.36, 1)
+    var(--pt-cs-base-delay, 68ms) both;
 }
 
 @keyframes pt-cs-exit {
@@ -948,13 +1008,21 @@ input[type='date']::-webkit-calendar-picker-indicator {
     opacity: 0;
   }
 }
-@keyframes pt-cs-item-in {
+@keyframes pt-cs-head-in {
   from {
-    transform: translate3d(0, 24px, 0) scale(0.95);
     opacity: 0;
   }
   to {
-    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+@keyframes pt-cs-item-in {
+  from {
+    transform: translate3d(0, 14px, 0);
+    opacity: 0;
+  }
+  to {
+    transform: translate3d(0, 0, 0);
     opacity: 1;
   }
 }
@@ -1110,6 +1178,9 @@ input[type='date']::-webkit-calendar-picker-indicator {
   .pt-cs-item {
     filter: none !important;
     transform: none !important;
+  }
+  .pt-cs-head {
+    animation: none !important;
   }
   .pt-cover-dim-out::after,
   .pt-cover-dim-in::after,

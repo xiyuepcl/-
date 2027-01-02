@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ChevronDown, KeyRound, Loader2, Settings2, Sparkles, Wand2 } from 'lucide-react';
 import { useAiConfigStore } from '../../store/aiConfigStore';
 import { useAppStore } from '../../store/useAppStore';
@@ -7,24 +6,20 @@ import { useUiStore } from '../../store/uiStore';
 import { normalizeApiKey, parseExamTextWithAi } from '../../lib/aiClient';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
-import { useMotionScale } from '../../theme/ThemeProvider';
-import { tweenTransition } from '../../theme/motion';
 
 /**
  * 录入页顶部「AI 一键填表」可展开/收起卡片面板。
  * 安全回填原则：绝不自动保存入库，仅将提取到的字段回填到下方表单并交由用户核对。
  */
-export function AiFillSlot({ subjects, onApplyDraft, lastFilledCount = 0 }) {
+export function AiFillSlot({ subjects, editingExamId = null, onApplyDraft, lastFilledCount = 0 }) {
   const baseUrl = useAiConfigStore((s) => s.baseUrl);
   const model = useAiConfigStore((s) => s.model);
   const apiKey = useAiConfigStore((s) => s.apiKey);
   const aiTextAfterParse = useAppStore((s) => s.settings.aiTextAfterParse) || 'clear';
   const aiAutoAddSubjects = useAppStore((s) => s.settings.aiAutoAddSubjects) || 'auto';
-  const addSubject = useAppStore((s) => s.addSubject);
 
   const navigate = useUiStore((s) => s.navigate);
   const toast = useUiStore((s) => s.toast);
-  const motionScale = useMotionScale();
 
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
@@ -32,6 +27,41 @@ export function AiFillSlot({ subjects, onApplyDraft, lastFilledCount = 0 }) {
   const [error, setError] = useState(null); // { kind, message }
   const [needKeyHint, setNeedKeyHint] = useState(false);
   const [downgradedTip, setDowngradedTip] = useState(false);
+
+  const abortRef = useRef(null);
+  const reqSeqRef = useRef(0);
+
+  // 切换编辑目标或卸载时立即中止进行中的请求，防止过期响应覆盖新表单
+  useEffect(() => {
+    reqSeqRef.current += 1;
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    setLoading(false);
+    setError(null);
+    return () => {
+      reqSeqRef.current += 1;
+      if (abortRef.current) {
+        abortRef.current.abort();
+        abortRef.current = null;
+      }
+    };
+  }, [editingExamId]);
+
+  // 响应「卡片自动收纳」：仅在未输入文本且不在解析中时静默收起
+  const stateRef = useRef({ text: '', loading: false });
+  stateRef.current = { text, loading };
+  useEffect(() => {
+    const onCollapse = (e) => {
+      if (e?.detail?.page !== 'entry') return;
+      if (!stateRef.current.loading && !stateRef.current.text.trim()) {
+        setOpen(false);
+      }
+    };
+    window.addEventListener('scoretrail:card-collapse', onCollapse);
+    return () => window.removeEventListener('scoretrail:card-collapse', onCollapse);
+  }, []);
 
   const hasKey = !!normalizeApiKey(apiKey);
 
@@ -51,6 +81,13 @@ export function AiFillSlot({ subjects, onApplyDraft, lastFilledCount = 0 }) {
       return;
     }
 
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const reqSeq = ++reqSeqRef.current;
+
     setLoading(true);
     try {
       const autoAdd = aiAutoAddSubjects === 'auto';
@@ -61,7 +98,10 @@ export function AiFillSlot({ subjects, onApplyDraft, lastFilledCount = 0 }) {
         model,
         apiKey,
         autoAddSubjects: autoAdd,
+        signal: controller.signal,
       });
+
+      if (reqSeqRef.current !== reqSeq) return;
 
       const draftPatch = {
         ...result.draftPatch,
@@ -69,43 +109,15 @@ export function AiFillSlot({ subjects, onApplyDraft, lastFilledCount = 0 }) {
         fullMarks: { ...(result.draftPatch?.fullMarks ?? {}) },
       };
       const filledKeys = [...(result.filledKeys ?? [])];
-      const addedSubjectNames = [];
-
-      if (autoAdd && result.pendingNewSubjects?.length > 0) {
-        for (const ns of result.pendingNewSubjects) {
-          const latest = useAppStore.getState().subjects;
-          let targetSubj = latest.find((s) => s.name.trim() === ns.name.trim());
-          if (!targetSubj) {
-            const newId = addSubject({ name: ns.name, fullMark: ns.fullMark, scaled: ns.scaled });
-            addedSubjectNames.push(ns.name);
-            targetSubj = { id: newId, name: ns.name, fullMark: ns.fullMark, scaled: ns.scaled };
-          }
-          if (ns.scorePatch && Object.keys(ns.scorePatch).length > 0) {
-            draftPatch.scores[targetSubj.id] = {
-              ...(draftPatch.scores[targetSubj.id] ?? {}),
-              ...ns.scorePatch,
-            };
-            for (const field of Object.keys(ns.scorePatch)) {
-              const k = `score.${targetSubj.id}.${field}`;
-              if (!filledKeys.includes(k)) filledKeys.push(k);
-            }
-          }
-          if (ns.examFullMark) {
-            draftPatch.fullMarks[targetSubj.id] = ns.examFullMark;
-            const k = `fm.${targetSubj.id}`;
-            if (!filledKeys.includes(k)) filledKeys.push(k);
-          }
-        }
-      }
-
       if (Object.keys(draftPatch.scores).length === 0) delete draftPatch.scores;
       if (Object.keys(draftPatch.fullMarks).length === 0) delete draftPatch.fullMarks;
 
       setDowngradedTip(!!result.downgraded);
       setNeedKeyHint(false);
+      // 缺失科目不提前写入 useAppStore，交由 EntryPage 暂存为待确认新科卡片，点击保存考试时再正式入库
       onApplyDraft?.(draftPatch, filledKeys, {
-        addedSubjectNames,
-        latestSubjects: useAppStore.getState().subjects,
+        pendingNewSubjects: autoAdd ? (result.pendingNewSubjects ?? []) : [],
+        dateExtracted: Boolean(result.dateExtracted),
       });
 
       // 解析成功并回填后，按设置决定自动清空或保留文本（失败绝不清空）
@@ -113,13 +125,17 @@ export function AiFillSlot({ subjects, onApplyDraft, lastFilledCount = 0 }) {
         setText('');
       }
     } catch (err) {
+      if (reqSeqRef.current !== reqSeq || err?.kind === 'aborted') return;
       if (err?.kind === 'missing_key') {
         setNeedKeyHint(true);
       } else {
         setError({ kind: err?.kind ?? 'error', message: err?.message || '解析失败，请重试。' });
       }
     } finally {
-      setLoading(false);
+      if (reqSeqRef.current === reqSeq) {
+        abortRef.current = null;
+        setLoading(false);
+      }
     }
   };
 
@@ -147,21 +163,19 @@ export function AiFillSlot({ subjects, onApplyDraft, lastFilledCount = 0 }) {
         </span>
         <ChevronDown
           size={16}
-          className={`shrink-0 text-fg-3 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+          className={`ui-collapse-chevron shrink-0 text-fg-3 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
         />
       </button>
 
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div
-            id="ai-fill-slot-panel"
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={tweenTransition(motionScale, 0.22, [0.22, 1, 0.36, 1])}
-            className="overflow-hidden"
-          >
-            <div className="space-y-3 border-t border-line px-4 py-3.5">
+      <div
+        id="ai-fill-slot-panel"
+        className="ui-collapse"
+        data-open={open ? 'true' : 'false'}
+        aria-hidden={!open}
+        inert={!open}
+      >
+        <div className="ui-collapse-inner">
+          <div className="space-y-3 border-t border-line px-4 py-3.5">
               {/* 未配置 API Key 友好提示与快捷跳转 */}
               {(!hasKey || needKeyHint) && (
                 <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-warning/35 bg-warning/10 px-3.5 py-2.5 text-xs">
@@ -259,10 +273,9 @@ export function AiFillSlot({ subjects, onApplyDraft, lastFilledCount = 0 }) {
                   </Button>
                 </div>
               </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

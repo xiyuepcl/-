@@ -42,13 +42,15 @@ export const useUiStore = create((set, get) => ({
     if (curr.transitionLock === 'swipe' && source !== 'swipe') return false;
     set({
       page,
-      editingExamId: opts.editingExamId ?? null,
+      // 仅在显式传入 editingExamId 时修改编辑目标，普通切页/横滑/跳转配置 AI 无感保活当前编辑态
+      editingExamId: 'editingExamId' in opts ? (opts.editingExamId ?? null) : curr.editingExamId,
       settingsSection: opts.section ?? null,
       navSource: source,
       navSeq: curr.navSeq + 1,
     });
     return true;
   },
+  clearEditingExam: () => set({ editingExamId: null }),
   setTransitionLock: (lock) => set({ transitionLock: lock }),
   clearSettingsSection: () => set({ settingsSection: null }),
   toggleSidebar: () => {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pencil, StickyNote, Trash2 } from 'lucide-react';
 import { ConfirmDialog, Modal } from '../../components/ui/Modal';
 import { Button } from '../../components/ui/Button';
@@ -13,19 +13,28 @@ export function ExamDetailModal({ exam, subjects, open, onClose }) {
   const navigate = useUiStore((s) => s.navigate);
   const toast = useUiStore((s) => s.toast);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const lastExamRef = useRef(exam);
+  if (exam) lastExamRef.current = exam;
 
-  if (!exam) return null;
+  // 关闭或目标被删时重置内部确认弹窗状态，避免下次打开残留确认框
+  useEffect(() => {
+    if (!open || !exam) setConfirmOpen(false);
+  }, [open, exam]);
 
-  const comp = computeExam(exam, subjects);
-  const hasNote = !!exam.note?.trim();
+  // 保留退场帧渲染内容，确保 Modal 的 AnimatePresence 退出动画完整播放
+  const displayExam = exam ?? lastExamRef.current;
+  if (!displayExam) return null;
+
+  const comp = computeExam(displayExam, subjects);
+  const hasNote = !!displayExam.note?.trim();
 
   const handleEdit = () => {
     onClose();
-    navigate('entry', { editingExamId: exam.id });
+    navigate('entry', { editingExamId: displayExam.id });
   };
 
   const handleDelete = () => {
-    deleteExam(exam.id);
+    deleteExam(displayExam.id);
     setConfirmOpen(false);
     onClose();
     toast('已删除考试记录');
@@ -34,13 +43,13 @@ export function ExamDetailModal({ exam, subjects, open, onClose }) {
   return (
     <>
       <Modal
-        open={open}
+        open={open && Boolean(exam)}
         onClose={onClose}
         title={
           <div className="flex items-center gap-2">
-            <span className="truncate">{exam.name}</span>
-            <TypeBadge type={exam.type} />
-            {exam.isSample && <Badge>示例</Badge>}
+            <span className="truncate">{displayExam.name}</span>
+            <TypeBadge type={displayExam.type} />
+            {displayExam.isSample && <Badge>示例</Badge>}
           </div>
         }
         maxWidth="md:max-w-2xl"
@@ -64,8 +73,8 @@ export function ExamDetailModal({ exam, subjects, open, onClose }) {
       >
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-fg-3">
-            <span className="num">考试日期：{exam.date}</span>
-            {exam.updatedAt && <span className="num">更新于：{exam.updatedAt.slice(0, 16).replace('T', ' ')}</span>}
+            <span className="num">考试日期：{displayExam.date}</span>
+            {displayExam.updatedAt && <span className="num">更新于：{displayExam.updatedAt.slice(0, 16).replace('T', ' ')}</span>}
           </div>
 
           {/* 核心 3 格概览 */}
@@ -106,13 +115,13 @@ export function ExamDetailModal({ exam, subjects, open, onClose }) {
                 <div>
                   <span className="text-[11px] text-fg-3">班排 </span>
                   <span className="num text-base font-semibold">
-                    {isNum(exam.totalRanks?.classRank) ? exam.totalRanks.classRank : '—'}
+                    {isNum(displayExam.totalRanks?.classRank) ? displayExam.totalRanks.classRank : '—'}
                   </span>
                 </div>
                 <div>
                   <span className="text-[11px] text-fg-3">年排 </span>
                   <span className="num text-base font-semibold">
-                    {isNum(exam.totalRanks?.gradeRank) ? exam.totalRanks.gradeRank : '—'}
+                    {isNum(displayExam.totalRanks?.gradeRank) ? displayExam.totalRanks.gradeRank : '—'}
                   </span>
                 </div>
               </div>
@@ -124,9 +133,9 @@ export function ExamDetailModal({ exam, subjects, open, onClose }) {
             <div className="mb-2 text-xs font-medium text-fg-2">各科成绩明细</div>
             <div className="divide-y divide-line overflow-hidden rounded-xl border border-line">
               {subjects.map((s) => {
-                const en = getEntry(exam, s.id);
-                const full = getFullMark(exam, s);
-                const hasScore = subjectHasScore(exam, s);
+                const en = getEntry(displayExam, s.id);
+                const full = getFullMark(displayExam, s);
+                const hasScore = subjectHasScore(displayExam, s);
                 const isCustomFull = full !== s.fullMark;
                 const displayVal = s.scaled ? (isNum(en.scaled) ? en.scaled : en.raw) : en.raw;
                 const rate = isNum(displayVal) && full > 0 ? displayVal / full : null;
@@ -190,7 +199,7 @@ export function ExamDetailModal({ exam, subjects, open, onClose }) {
                 <StickyNote size={14} />
                 考后备注
               </div>
-              <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-fg-2">{exam.note}</p>
+              <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-fg-2">{displayExam.note}</p>
             </div>
           )}
         </div>
@@ -200,7 +209,7 @@ export function ExamDetailModal({ exam, subjects, open, onClose }) {
         open={confirmOpen}
         danger
         title="确认删除考试记录？"
-        message={`即将永久删除「${exam.name}」（${exam.date}），此操作无法撤销。`}
+        message={`即将永久删除「${displayExam.name}」（${displayExam.date}），此操作无法撤销。`}
         confirmText="确认删除"
         onConfirm={handleDelete}
         onCancel={() => setConfirmOpen(false)}

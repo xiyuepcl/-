@@ -523,6 +523,11 @@ export function attachLongPressTooltip(chart, gestureEl, options = {}) {
     scheduleMoveTip();
   };
 
+  const isInSliderZone = (clientY) => {
+    if (chartEl.dataset?.hasSlider !== 'true') return false;
+    return clientY >= chartEl.getBoundingClientRect().bottom - 38;
+  };
+
   const onTouchStart = (e) => {
     if (e.touches.length !== 1) {
       if (state.mode !== 'idle') finishInteraction(false, state.lastChartX, state.lastChartY);
@@ -530,6 +535,7 @@ export function attachLongPressTooltip(chart, gestureEl, options = {}) {
     }
     const touch = e.changedTouches[0];
     if (!touch) return;
+    if (isInSliderZone(touch.clientY)) return;
 
     clearHoldTimer();
     stopRaf();
@@ -583,6 +589,7 @@ export function attachLongPressTooltip(chart, gestureEl, options = {}) {
     // 仅响应鼠标左键，且屏蔽移动端触控结束后的兼容模拟 mousedown
     if (e.button !== 0) return;
     if (performance.now() - state.lastTouchEndTs < 600) return;
+    if (isInSliderZone(e.clientY)) return;
 
     clearHoldTimer();
     stopRaf();
@@ -620,6 +627,7 @@ export function attachLongPressTooltip(chart, gestureEl, options = {}) {
     stopRaf();
     unbindWindow();
     setInspectActive(false);
+    hideTipNow();
     const wrap = findTipWrap();
     if (wrap) {
       wrap.classList.remove(ENTER_CLASS, GLIDE_CLASS, NUDGE_CLASS, LEAVING_CLASS);

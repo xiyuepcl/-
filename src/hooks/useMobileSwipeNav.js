@@ -105,20 +105,32 @@ export function useMobileSwipeNav({
   paneRefs,
   activePage,
   ensureMounted,
+  ensureMountedSync,
   isDesktop,
   motionScale = 1,
   interruptClickTransition,
+  onSwipeTouchStart,
+  onSwipeCommit,
+  onSwipeSettled,
 }) {
   const activePageRef = useRef(activePage);
   activePageRef.current = activePage;
   const ensureMountedRef = useRef(ensureMounted);
   ensureMountedRef.current = ensureMounted;
+  const ensureMountedSyncRef = useRef(ensureMountedSync);
+  ensureMountedSyncRef.current = ensureMountedSync;
   const isDesktopRef = useRef(isDesktop);
   isDesktopRef.current = isDesktop;
   const motionScaleRef = useRef(motionScale);
   motionScaleRef.current = motionScale;
   const interruptClickTransitionRef = useRef(interruptClickTransition);
   interruptClickTransitionRef.current = interruptClickTransition;
+  const onSwipeTouchStartRef = useRef(onSwipeTouchStart);
+  onSwipeTouchStartRef.current = onSwipeTouchStart;
+  const onSwipeCommitRef = useRef(onSwipeCommit);
+  onSwipeCommitRef.current = onSwipeCommit;
+  const onSwipeSettledRef = useRef(onSwipeSettled);
+  onSwipeSettledRef.current = onSwipeSettled;
 
   useEffect(() => {
     const stageEl = stageRef.current;
@@ -138,6 +150,7 @@ export function useMobileSwipeNav({
       neighborKey: null,
       neighborSide: 0, // -1 (left prev) | 1 (right next) | 0 (none)
       baseDx: 0,
+      interruptedBaseDx: 0,
       dragDelta: 0,
       effectiveDx: 0,
       renderDx: 0,
@@ -246,6 +259,7 @@ export function useMobileSwipeNav({
       gesture.neighborKey = null;
       gesture.neighborSide = 0;
       gesture.baseDx = 0;
+      gesture.interruptedBaseDx = 0;
       gesture.dragDelta = 0;
       gesture.effectiveDx = 0;
       gesture.renderDx = 0;
@@ -407,6 +421,7 @@ export function useMobileSwipeNav({
         gesture.neighborKey = null;
         gesture.neighborSide = 0;
         gesture.baseDx = 0;
+        gesture.interruptedBaseDx = 0;
         gesture.dragDelta = 0;
         gesture.effectiveDx = 0;
         gesture.renderDx = 0;
@@ -421,12 +436,16 @@ export function useMobileSwipeNav({
 
         requestAnimationFrame(() => {
           dispatchPaneVisible(targetKey);
+          if (canCommit && localFromKey && localFromKey !== targetKey) {
+            onSwipeSettledRef.current?.(localFromKey);
+          }
         });
       };
 
       const reduced = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
       if (reduced || !localFromEl || Math.abs(e0) < 0.5) {
         if (canCommit && localNeighborKey) {
+          onSwipeCommitRef.current?.(localFromKey, localNeighborKey);
           useUiStore.getState().navigate(localNeighborKey, { source: 'swipe' });
         }
         finalize();
@@ -452,6 +471,7 @@ export function useMobileSwipeNav({
 
       // 松手即刻提交目标页（source: 'swipe' 跳过二次动画），手机顶栏标题 0ms 延迟与页面同步切换
       if (canCommit && localNeighborKey) {
+        onSwipeCommitRef.current?.(localFromKey, localNeighborKey);
         useUiStore.getState().navigate(localNeighborKey, { source: 'swipe' });
       }
 
@@ -525,6 +545,14 @@ export function useMobileSwipeNav({
         return;
       }
 
+      // ECharts 底部 dataZoom 滑块手势让权，防止拖动缩放条误触发页面横滑
+      if (target && typeof target.closest === 'function') {
+        const sliderHost = target.closest('[data-has-slider="true"]');
+        if (sliderHost && touch.clientY >= sliderHost.getBoundingClientRect().bottom - 38) {
+          return;
+        }
+      }
+
       // 收尾弹簧期随时打断并接管内存中的实时精确偏移（零 getComputedStyle 重排）
       if (gesture.mode === 'settling') {
         const anchorKey =
@@ -545,7 +573,9 @@ export function useMobileSwipeNav({
         stopRaf();
 
         if (!anchorKey || Math.abs(liveAnchorX) < INTERRUPTABLE_TAIL_PX) {
-          // 肉眼已基本停稳：清理旧内联样式，直接开启全新一次横滑
+          const prevOtherKey = otherKey;
+          const prevAnchorKey = anchorKey;
+          // 肉眼已基本停稳：清理旧内联样式，直接开启全新一次横滑，并补发 pane-visible 与离屏收纳通知
           clearPaneInlineStyles(anchorEl);
           clearPaneInlineStyles(otherEl);
           clearWarmedPanes();
@@ -553,6 +583,15 @@ export function useMobileSwipeNav({
           gesture.mode = 'idle';
           if (useUiStore.getState().transitionLock === 'swipe') {
             useUiStore.getState().setTransitionLock(null);
+          }
+
+          if (prevAnchorKey) {
+            requestAnimationFrame(() => {
+              dispatchPaneVisible(prevAnchorKey);
+              if (prevOtherKey && prevOtherKey !== prevAnchorKey) {
+                onSwipeSettledRef.current?.(prevOtherKey);
+              }
+            });
           }
 
           const freshFromKey = anchorKey || activePageRef.current;
@@ -567,6 +606,7 @@ export function useMobileSwipeNav({
           gesture.neighborKey = null;
           gesture.neighborSide = 0;
           gesture.baseDx = 0;
+          gesture.interruptedBaseDx = 0;
           gesture.dragDelta = 0;
           gesture.effectiveDx = 0;
           gesture.renderDx = 0;
@@ -575,6 +615,7 @@ export function useMobileSwipeNav({
           gesture.samples = [];
           pushSample(performance.now(), touch.clientX);
           warmAdjacentPanes(gesture.fromIndex);
+          onSwipeTouchStartRef.current?.(gesture.fromIndex);
           return;
         }
 
@@ -614,6 +655,7 @@ export function useMobileSwipeNav({
         gesture.neighborKey = otherKey && otherSide !== 0 ? otherKey : null;
         gesture.neighborSide = otherKey && otherSide !== 0 ? otherSide : 0;
         gesture.baseDx = liveAnchorX;
+        gesture.interruptedBaseDx = liveAnchorX;
         gesture.dragDelta = 0;
         gesture.effectiveDx = liveAnchorX;
         gesture.renderDx = liveAnchorX;
@@ -641,6 +683,7 @@ export function useMobileSwipeNav({
       gesture.neighborKey = null;
       gesture.neighborSide = 0;
       gesture.baseDx = 0;
+      gesture.interruptedBaseDx = 0;
       gesture.dragDelta = 0;
       gesture.effectiveDx = 0;
       gesture.renderDx = 0;
@@ -649,8 +692,9 @@ export function useMobileSwipeNav({
       gesture.interruptedSettle = false;
       gesture.samples = [];
       pushSample(performance.now(), touch.clientX);
-      // 读完 stageWidth 后再预热相邻已挂载页合成层（避免读-写-读重排）
+      // 读完 stageWidth 后再预热相邻已挂载页合成层并轻检逾期离屏收纳/回顶（touchmove 期间零重排）
       warmAdjacentPanes(gesture.fromIndex);
+      onSwipeTouchStartRef.current?.(gesture.fromIndex);
     };
 
     const onTouchMove = (e) => {
@@ -762,7 +806,11 @@ export function useMobileSwipeNav({
           resetNeighbor();
           gesture.neighborKey = nextNeighborKey;
           gesture.neighborSide = wantSide;
-          ensureMountedRef.current(nextNeighborKey);
+          // 极早期启动尚未完成空闲预挂载时，同步补挂目标页保证同帧可见且快甩 100% 提交
+          if (!paneRefs.current[nextNeighborKey]) {
+            if (ensureMountedSyncRef.current) ensureMountedSyncRef.current(nextNeighborKey);
+            else ensureMountedRef.current(nextNeighborKey);
+          }
         }
         gesture.renderDx = clamp(totalDx, -w, w);
         gesture.edgeDampedRatio = 0;
@@ -812,7 +860,12 @@ export function useMobileSwipeNav({
       const absTotal = Math.abs(totalDx);
       const reversingFast =
         absTotal > 0 && Math.sign(vx) === -Math.sign(totalDx) && Math.abs(vx) > REVERSAL_CANCEL_SPEED;
-      const slowPass = absTotal >= w * COMMIT_DISTANCE_RATIO && !reversingFast;
+      const opposingInterruptedDrag =
+        gesture.interruptedBaseDx !== 0 &&
+        Math.abs(dragDelta) >= 16 &&
+        Math.sign(dragDelta) === -Math.sign(totalDx);
+      const slowPass =
+        absTotal >= w * COMMIT_DISTANCE_RATIO && !reversingFast && !opposingInterruptedDrag;
       const flickPass =
         Math.abs(vx) >= FLICK_MIN_SPEED &&
         Math.abs(dragDelta) >= FLICK_MIN_DISTANCE &&

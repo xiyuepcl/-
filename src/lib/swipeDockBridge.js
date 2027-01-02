@@ -37,3 +37,17 @@ export function dispatchPaneVisible(pageKey) {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent('scoretrail:pane-visible', { detail: { page: pageKey } }));
 }
+
+/** 通知当前激活页平滑滚动回顶部（由底部 Dock 或桌面侧边栏同 Tab 轻点触发） */
+export function dispatchScrollTopRequest(pageKey) {
+  if (typeof window === 'undefined' || !pageKey) return;
+  window.dispatchEvent(new CustomEvent('scoretrail:scroll-top-request', { detail: { page: pageKey } }));
+}
+
+/** 通知目标保活页在第 0 帧静默收纳可折叠面板（共享 PageTransitionViewport 的 lastLeaveAt） */
+export function dispatchCardCollapse(pageKey, detail = {}) {
+  if (typeof window === 'undefined' || !pageKey) return;
+  window.dispatchEvent(
+    new CustomEvent('scoretrail:card-collapse', { detail: { page: pageKey, ...detail } }),
+  );
+}

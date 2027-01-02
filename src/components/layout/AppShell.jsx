@@ -3,6 +3,7 @@ import { LayoutDashboard, PanelLeftClose, PanelLeftOpen, PenLine, Plus, Settings
 import { useUiStore } from '../../store/uiStore';
 import { useMotionScale } from '../../theme/ThemeProvider';
 import { scaledMs } from '../../theme/motion';
+import { dispatchScrollTopRequest } from '../../lib/swipeDockBridge';
 import { Button } from '../ui/Button';
 import { LiquidDock } from './LiquidDock';
 
@@ -99,7 +100,7 @@ export function AppShell({ children }) {
   }, [syncSideIndicator]);
 
   return (
-    <div className="flex h-dvh w-full flex-col overflow-hidden bg-bg text-fg">
+    <div className="flex h-dvh w-full flex-col overflow-clip bg-bg text-fg">
       {/* 桌面宽屏：左侧边栏 */}
       <aside
         className={`fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-line bg-surface px-3 py-5 transition-[width] md:flex ${
@@ -129,7 +130,13 @@ export function AppShell({ children }) {
                 }}
                 type="button"
                 title={collapsed ? it.full : undefined}
-                onClick={() => navigate(it.key, { source: 'click' })}
+                onClick={() => {
+                  if (page === it.key) {
+                    dispatchScrollTopRequest(it.key);
+                    return;
+                  }
+                  navigate(it.key, { source: 'click' });
+                }}
                 className={`relative z-10 flex h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors ${
                   active ? 'text-accent' : 'text-fg-2 hover:bg-muted hover:text-fg'
                 }`}
@@ -175,7 +182,7 @@ export function AppShell({ children }) {
               variant="outline"
               size="sm"
               className="h-7 shrink-0 rounded-lg px-2.5 text-xs"
-              onClick={() => navigate('entry', { source: 'click' })}
+              onClick={() => navigate('entry', { source: 'click', editingExamId: null })}
             >
               <Plus size={13} />
               新建
@@ -185,7 +192,7 @@ export function AppShell({ children }) {
       </header>
 
       <main
-        className={`relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden transition-[padding] ${collapsed ? 'md:pl-[72px]' : 'md:pl-60'}`}
+        className={`relative flex min-h-0 min-w-0 flex-1 flex-col overflow-clip transition-[padding] ${collapsed ? 'md:pl-[72px]' : 'md:pl-60'}`}
         style={{
           transitionDuration: shellDuration,
         }}

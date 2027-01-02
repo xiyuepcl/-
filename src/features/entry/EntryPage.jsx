@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronDown, Plus, RotateCcw, StickyNote, Trash2 } from 'lucide-react';
+import { ChevronDown, Plus, RotateCcw, StickyNote, Trash2, X } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { useUiStore } from '../../store/uiStore';
 import { EXAM_TYPES } from '../../store/defaults';
@@ -11,10 +10,9 @@ import { Card, PageHeader } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Segmented } from '../../components/ui/Segmented';
 import { Badge } from '../../components/ui/Badge';
+import { Switch } from '../../components/ui/Switch';
 import { ConfirmDialog } from '../../components/ui/Modal';
 import { AiFillSlot } from './AiFillSlot';
-import { useMotionScale } from '../../theme/ThemeProvider';
-import { tweenTransition } from '../../theme/motion';
 
 const numToStr = (v) => (isNum(v) ? String(v) : '');
 
@@ -73,13 +71,14 @@ function parseRankField(str) {
 export default function EntryPage() {
   const subjects = useAppStore((s) => s.subjects);
   const exams = useAppStore((s) => s.exams);
+  const addSubject = useAppStore((s) => s.addSubject);
   const upsertExam = useAppStore((s) => s.upsertExam);
   const deleteExam = useAppStore((s) => s.deleteExam);
 
   const editingExamId = useUiStore((s) => s.editingExamId);
+  const clearEditingExam = useUiStore((s) => s.clearEditingExam);
   const navigate = useUiStore((s) => s.navigate);
   const toast = useUiStore((s) => s.toast);
-  const motionScale = useMotionScale();
 
   const existingExam = useMemo(
     () => (editingExamId ? exams.find((e) => e.id === editingExamId) ?? null : null),
@@ -88,6 +87,8 @@ export default function EntryPage() {
   const isEditing = !!existingExam;
 
   const [draft, setDraft] = useState(() => buildInitialDraft(existingExam, subjects));
+  // AI 识别的暂存新科目（点击保存考试时才正式写入 useAppStore，避免污染科目表）
+  const [pendingSubjects, setPendingSubjects] = useState([]);
   // 考后备注默认收起（仅编辑模式且原本已有备注时自动展开）
   const [noteOpen, setNoteOpen] = useState(() => !!(existingExam?.note?.trim()));
   const [editingFullIds, setEditingFullIds] = useState({});
@@ -96,11 +97,84 @@ export default function EntryPage() {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [aiFilled, setAiFilled] = useState({});
 
+  const allSubjects = useMemo(
+    () => (pendingSubjects.length > 0 ? [...subjects, ...pendingSubjects] : subjects),
+    [subjects, pendingSubjects],
+  );
+
   // 保活模式：切换「新建 ↔ 编辑」时暂存未提交新建草稿，横滑切走/半途拉出弹回绝不丢稿
   const newDraftCacheRef = useRef(null);
   const prevEditingIdRef = useRef(editingExamId ?? null);
   const draftStateRef = useRef(null);
-  draftStateRef.current = { draft, noteOpen, editingFullIds, aiFilled };
+  const touchedFullMarksRef = useRef(new Set());
+  const dateTouchedRef = useRef(false);
+  draftStateRef.current = {
+    draft,
+    noteOpen,
+    editingFullIds,
+    aiFilled,
+    pendingSubjects,
+    touchedFullMarks: new Set(touchedFullMarksRef.current),
+    dateTouched: dateTouchedRef.current,
+  };
+  const subjectsRef = useRef(subjects);
+  subjectsRef.current = subjects;
+  const allSubjectsRef = useRef(allSubjects);
+  allSubjectsRef.current = allSubjects;
+  const isEditingRef = useRef(isEditing);
+  isEditingRef.current = isEditing;
+
+  // 若正在编辑的考试在总表/合并备份中被删除，自动退回新建模式防悬空
+  useEffect(() => {
+    if (editingExamId && !existingExam) {
+      clearEditingExam();
+    }
+  }, [editingExamId, existingExam, clearEditingExam]);
+
+  // 跨午夜回到新建模式时自动刷新今天日期（未手动修改过日期时）
+  useEffect(() => {
+    const onPaneVisible = (e) => {
+      if (e?.detail?.page !== 'entry') return;
+      if (isEditingRef.current || dateTouchedRef.current) return;
+      const today = todayStr();
+      setDraft((prev) => (prev.date === today ? prev : { ...prev, date: today }));
+    };
+    window.addEventListener('scoretrail:pane-visible', onPaneVisible);
+    return () => window.removeEventListener('scoretrail:pane-visible', onPaneVisible);
+  }, []);
+
+  // 响应「卡片自动收纳」：仅收起空备注与未偏离全局满分（且无校验错误）的满分编辑栏
+  useEffect(() => {
+    const onCollapse = (e) => {
+      if (e?.detail?.page !== 'entry') return;
+      const snap = draftStateRef.current;
+      if (!snap) return;
+      if (!snap.draft?.note?.trim()) {
+        setNoteOpen(false);
+      }
+      setEditingFullIds((prev) => {
+        const curKeys = Object.keys(prev).filter((k) => prev[k]);
+        if (curKeys.length === 0) return prev;
+        let changed = false;
+        const next = { ...prev };
+        for (const sid of curKeys) {
+          const subj = allSubjectsRef.current.find((s) => s.id === sid);
+          if (!subj) continue;
+          const fmStr = String(snap.draft?.fullMarks?.[sid] ?? subj.fullMark).trim();
+          const fmNum = Number(fmStr);
+          const isValid = fmStr !== '' && Number.isFinite(fmNum) && fmNum > 0;
+          const isDefault = isValid && fmNum === subj.fullMark;
+          if (isDefault) {
+            delete next[sid];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    };
+    window.addEventListener('scoretrail:card-collapse', onCollapse);
+    return () => window.removeEventListener('scoretrail:card-collapse', onCollapse);
+  }, []);
 
   useEffect(() => {
     const prevId = prevEditingIdRef.current;
@@ -120,11 +194,17 @@ export default function EntryPage() {
         setNoteOpen(cached.noteOpen);
         setEditingFullIds(cached.editingFullIds);
         setAiFilled(cached.aiFilled);
+        setPendingSubjects(cached.pendingSubjects ?? []);
+        touchedFullMarksRef.current = new Set(cached.touchedFullMarks ?? []);
+        dateTouchedRef.current = Boolean(cached.dateTouched);
       } else {
         setDraft(buildInitialDraft(null, subjects));
         setNoteOpen(false);
         setEditingFullIds({});
         setAiFilled({});
+        setPendingSubjects([]);
+        touchedFullMarksRef.current = new Set();
+        dateTouchedRef.current = false;
       }
     } else {
       const targetExam = exams.find((e) => e.id === nextId) ?? null;
@@ -132,6 +212,9 @@ export default function EntryPage() {
       setNoteOpen(Boolean(targetExam?.note?.trim()));
       setEditingFullIds({});
       setAiFilled({});
+      setPendingSubjects([]);
+      touchedFullMarksRef.current = new Set();
+      dateTouchedRef.current = Boolean(targetExam);
     }
 
     setSubmitted(false);
@@ -142,15 +225,23 @@ export default function EntryPage() {
     if (scroller) scroller.scrollTop = 0;
   }, [editingExamId, exams, subjects]);
 
-  // 用户在设置页新增科目时非破坏性补齐缺失键，保留已填草稿内容
+  // 设置页变更科目时非破坏性补齐缺失键，且新建模式下自动同步未手改的全局满分
   useEffect(() => {
     setDraft((prev) => {
       let changed = false;
       const nextFullMarks = { ...prev.fullMarks };
       const nextScores = { ...prev.scores };
       for (const s of subjects) {
+        const expectedFm = numToStr(s.fullMark);
         if (nextFullMarks[s.id] === undefined) {
-          nextFullMarks[s.id] = numToStr(s.fullMark);
+          nextFullMarks[s.id] = expectedFm;
+          changed = true;
+        } else if (
+          !isEditingRef.current &&
+          !touchedFullMarksRef.current.has(s.id) &&
+          nextFullMarks[s.id] !== expectedFm
+        ) {
+          nextFullMarks[s.id] = expectedFm;
           changed = true;
         }
         if (!nextScores[s.id]) {
@@ -159,6 +250,14 @@ export default function EntryPage() {
         }
       }
       return changed ? { ...prev, fullMarks: nextFullMarks, scores: nextScores } : prev;
+    });
+
+    // 若设置页已手动添加与暂存新科同名的科目，自动清理对应暂存占位并保持数据不丢
+    setPendingSubjects((prev) => {
+      if (prev.length === 0) return prev;
+      const existingNames = new Set(subjects.map((s) => s.name.trim()));
+      const filtered = prev.filter((ps) => !existingNames.has(ps.name.trim()));
+      return filtered.length === prev.length ? prev : filtered;
     });
   }, [subjects]);
 
@@ -181,14 +280,65 @@ export default function EntryPage() {
     else delete fieldRefs.current[key];
   };
 
-  // 第二阶段 AI 智能填表安全回填接口（仅回填不自动保存，兼容当帧自动新增的科目）
+  // 第二阶段 AI 智能填表安全回填接口（缺失科目先暂存为待确认新科卡片，点击保存考试时再正式写入科目列表）
   const handleApplyDraft = useCallback(
     (incoming, filledKeys = [], meta = {}) => {
       if (!incoming || typeof incoming !== 'object') return;
-      const targetSubjects =
-        Array.isArray(meta?.latestSubjects) && meta.latestSubjects.length > 0
-          ? meta.latestSubjects
-          : subjects;
+      const existingSubjects = useAppStore.getState().subjects;
+      const pendingNew = Array.isArray(meta?.pendingNewSubjects) ? meta.pendingNewSubjects : [];
+      const dateExtracted = Boolean(meta?.dateExtracted);
+
+      const nextMarks = {};
+      for (const k of filledKeys) nextMarks[k] = true;
+
+      const addedPendingList = [];
+      const mergedScoresPatch = { ...(incoming.scores ?? {}) };
+      const mergedFullMarksPatch = { ...(incoming.fullMarks ?? {}) };
+      const newPendingNames = [];
+
+      if (pendingNew.length > 0) {
+        setPendingSubjects((prevPending) => {
+          const nextPending = [...prevPending];
+          for (const ns of pendingNew) {
+            const cleanName = String(ns.name ?? '').trim();
+            if (!cleanName) continue;
+            const existSubj = existingSubjects.find((s) => s.name.trim() === cleanName);
+            let targetSubj = existSubj ?? nextPending.find((s) => s.name.trim() === cleanName);
+            if (!targetSubj) {
+              targetSubj = {
+                id: `tmp_subj_${uid('ai')}`,
+                name: cleanName,
+                fullMark: ns.fullMark,
+                scaled: Boolean(ns.scaled),
+                isPendingAi: true,
+              };
+              nextPending.push(targetSubj);
+              addedPendingList.push(targetSubj);
+              newPendingNames.push(cleanName);
+            }
+            if (ns.scorePatch && Object.keys(ns.scorePatch).length > 0) {
+              mergedScoresPatch[targetSubj.id] = {
+                ...(mergedScoresPatch[targetSubj.id] ?? {}),
+                ...ns.scorePatch,
+              };
+              for (const field of Object.keys(ns.scorePatch)) {
+                nextMarks[`score.${targetSubj.id}.${field}`] = true;
+              }
+            }
+            if (ns.examFullMark) {
+              mergedFullMarksPatch[targetSubj.id] = ns.examFullMark;
+              nextMarks[`fm.${targetSubj.id}`] = true;
+              touchedFullMarksRef.current.add(targetSubj.id);
+            }
+          }
+          return nextPending;
+        });
+      }
+
+      const targetSubjects = [...existingSubjects, ...addedPendingList];
+      if (dateExtracted) {
+        dateTouchedRef.current = true;
+      }
 
       setDraft((prev) => {
         const nextScores = { ...prev.scores };
@@ -203,28 +353,29 @@ export default function EntryPage() {
           }
         }
 
-        if (incoming.scores && typeof incoming.scores === 'object') {
-          for (const s of targetSubjects) {
-            const inc = incoming.scores[s.id];
-            if (!inc) continue;
-            nextScores[s.id] = {
-              raw: inc.raw !== undefined ? numToStr(inc.raw) : nextScores[s.id]?.raw ?? '',
-              scaled: inc.scaled !== undefined ? numToStr(inc.scaled) : nextScores[s.id]?.scaled ?? '',
-              classRank: inc.classRank !== undefined ? numToStr(inc.classRank) : nextScores[s.id]?.classRank ?? '',
-              gradeRank: inc.gradeRank !== undefined ? numToStr(inc.gradeRank) : nextScores[s.id]?.gradeRank ?? '',
-            };
+        // 同时应用暂存新科的分数与满分
+        for (const [sid, inc] of Object.entries(mergedScoresPatch)) {
+          if (!inc) continue;
+          const prevEn = nextScores[sid] ?? { raw: '', scaled: '', classRank: '', gradeRank: '' };
+          nextScores[sid] = {
+            raw: inc.raw !== undefined ? numToStr(inc.raw) : prevEn.raw ?? '',
+            scaled: inc.scaled !== undefined ? numToStr(inc.scaled) : prevEn.scaled ?? '',
+            classRank: inc.classRank !== undefined ? numToStr(inc.classRank) : prevEn.classRank ?? '',
+            gradeRank: inc.gradeRank !== undefined ? numToStr(inc.gradeRank) : prevEn.gradeRank ?? '',
+          };
+        }
+        for (const [sid, fmVal] of Object.entries(mergedFullMarksPatch)) {
+          if (isNum(fmVal) && fmVal > 0) {
+            nextFullMarks[sid] = String(fmVal);
+            touchedFullMarksRef.current.add(sid);
           }
         }
-        if (incoming.fullMarks && typeof incoming.fullMarks === 'object') {
-          for (const s of targetSubjects) {
-            if (isNum(incoming.fullMarks[s.id]) && incoming.fullMarks[s.id] > 0) {
-              nextFullMarks[s.id] = String(incoming.fullMarks[s.id]);
-            }
-          }
-        }
+
+        const shouldUpdateDate =
+          dateExtracted && typeof incoming.date === 'string' && isValidDateStr(incoming.date);
         return {
           name: typeof incoming.name === 'string' ? incoming.name : prev.name,
-          date: typeof incoming.date === 'string' && isValidDateStr(incoming.date) ? incoming.date : prev.date,
+          date: shouldUpdateDate ? incoming.date : (isValidDateStr(prev.date) ? prev.date : todayStr()),
           type: incoming.type && EXAM_TYPES.some((t) => t.key === incoming.type) ? incoming.type : prev.type,
           totalRanks: {
             classRank:
@@ -242,34 +393,61 @@ export default function EntryPage() {
         };
       });
 
-      if (incoming.fullMarks && typeof incoming.fullMarks === 'object') {
-        const expandIds = {};
-        for (const s of targetSubjects) {
-          if (isNum(incoming.fullMarks[s.id]) && incoming.fullMarks[s.id] > 0) {
-            expandIds[s.id] = true;
-          }
+      const expandIds = {};
+      for (const [sid, fmVal] of Object.entries(mergedFullMarksPatch)) {
+        if (isNum(fmVal) && fmVal > 0) {
+          expandIds[sid] = true;
         }
-        if (Object.keys(expandIds).length > 0) {
-          setEditingFullIds((prev) => ({ ...prev, ...expandIds }));
-        }
+      }
+      if (Object.keys(expandIds).length > 0) {
+        setEditingFullIds((prev) => ({ ...prev, ...expandIds }));
       }
       if (incoming.note?.trim()) setNoteOpen(true);
 
-      const nextMarks = {};
-      for (const k of filledKeys) nextMarks[k] = true;
       setAiFilled(nextMarks);
-
-      const addedNames = Array.isArray(meta?.addedSubjectNames) ? meta.addedSubjectNames : [];
-      if (addedNames.length > 0) {
-        toast(`AI 已填入 ${filledKeys.length} 项数据，并自动新增科目：${addedNames.join('、')}，请核对后保存`);
+      const totalFilled = Object.keys(nextMarks).length;
+      if (newPendingNames.length > 0) {
+        toast(`AI 已填入 ${totalFilled} 项数据，并暂存新科：${newPendingNames.join('、')}（点击保存后加入科目表）`);
       } else {
-        toast(`AI 已填入 ${filledKeys.length} 项数据，请核对无误后点击保存`);
+        toast(`AI 已填入 ${totalFilled} 项数据，请核对无误后点击保存`);
       }
     },
-    [subjects, toast],
+    [toast],
   );
 
-  // 实时解析与校验
+  const handleRemovePendingSubject = useCallback((tempId) => {
+    setPendingSubjects((prev) => prev.filter((ps) => ps.id !== tempId));
+    setDraft((prev) => {
+      const nextScores = { ...prev.scores };
+      const nextFullMarks = { ...prev.fullMarks };
+      delete nextScores[tempId];
+      delete nextFullMarks[tempId];
+      return { ...prev, scores: nextScores, fullMarks: nextFullMarks };
+    });
+    setAiFilled((prev) => {
+      const next = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (k === `fm.${tempId}` || k.startsWith(`score.${tempId}.`)) continue;
+        next[k] = v;
+      }
+      return next;
+    });
+    setEditingFullIds((prev) => {
+      if (!prev[tempId]) return prev;
+      const next = { ...prev };
+      delete next[tempId];
+      return next;
+    });
+    touchedFullMarksRef.current.delete(tempId);
+  }, []);
+
+  const handleTogglePendingScaled = useCallback((tempId, nextScaled) => {
+    setPendingSubjects((prev) =>
+      prev.map((ps) => (ps.id === tempId ? { ...ps, scaled: nextScaled } : ps)),
+    );
+  }, []);
+
+  // 实时解析与校验（覆盖已存科目与待确认 AI 暂存新科）
   const validation = useMemo(() => {
     const errors = {};
     const parsedFullMarks = {};
@@ -285,7 +463,7 @@ export default function EntryPage() {
     if (totalClass.error) errors['total.classRank'] = totalClass.error;
     if (totalGrade.error) errors['total.gradeRank'] = totalGrade.error;
 
-    for (const s of subjects) {
+    for (const s of allSubjects) {
       const fmStr = draft.fullMarks[s.id] ?? String(s.fullMark);
       const fm = parseFullMark(fmStr);
       if (fm.error) errors[`fm.${s.id}`] = fm.error;
@@ -309,7 +487,7 @@ export default function EntryPage() {
       const finalScaled = s.scaled ? scaled.value : preservedScaled;
 
       const hasAny =
-        isNum(raw.value) || isNum(scaled.value) || isNum(cr.value) || isNum(gr.value);
+        isNum(raw.value) || isNum(finalScaled) || isNum(cr.value) || isNum(gr.value);
       if (hasAny) {
         parsedScores[s.id] = {
           raw: raw.value,
@@ -325,7 +503,7 @@ export default function EntryPage() {
       scores: parsedScores,
       fullMarks: parsedFullMarks,
     };
-    const comp = computeExam(previewExam, subjects);
+    const comp = computeExam(previewExam, allSubjects);
 
     return {
       errors,
@@ -339,7 +517,7 @@ export default function EntryPage() {
         isNum(totalClass.value) ||
         isNum(totalGrade.value),
     };
-  }, [draft, subjects, existingExam, submitted, nameTouched]);
+  }, [draft, allSubjects, existingExam, submitted, nameTouched]);
 
   const setScoreField = (sid, field, val) =>
     setDraft((prev) => ({
@@ -350,11 +528,13 @@ export default function EntryPage() {
       },
     }));
 
-  const setFullMarkField = (sid, val) =>
+  const setFullMarkField = (sid, val) => {
+    touchedFullMarksRef.current.add(sid);
     setDraft((prev) => ({
       ...prev,
       fullMarks: { ...prev.fullMarks, [sid]: val },
     }));
+  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -372,8 +552,14 @@ export default function EntryPage() {
       const firstKey = allErrorKeys[0];
       const targetEl = fieldRefs.current[firstKey];
       if (targetEl) {
-        targetEl.focus();
-        targetEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        targetEl.focus({ preventScroll: true });
+        const scroller = document.querySelector('[data-pane-scroll="entry"]');
+        if (scroller) {
+          const sRect = scroller.getBoundingClientRect();
+          const tRect = targetEl.getBoundingClientRect();
+          const targetTop = Math.max(0, scroller.scrollTop + (tRect.top - sRect.top) - sRect.height * 0.35);
+          scroller.scrollTo({ top: targetTop, behavior: 'smooth' });
+        }
       }
       toast('请先修正标红项', 'error');
       return;
@@ -384,13 +570,53 @@ export default function EntryPage() {
       return;
     }
 
+    // 校验通过即将入库：把仍在列表中的 AI 暂存新科正式写入 useAppStore 并重映射临时 ID
+    const idRemap = {};
+    const committedSubjectNames = [];
+    if (pendingSubjects.length > 0) {
+      for (const ps of pendingSubjects) {
+        if (!validation.parsedScores[ps.id]) continue;
+        const latestSubjects = useAppStore.getState().subjects;
+        const existing = latestSubjects.find((s) => s.name.trim() === ps.name.trim());
+        if (existing) {
+          idRemap[ps.id] = existing.id;
+        } else {
+          const fmVal = validation.parsedFullMarks[ps.id] || ps.fullMark;
+          const realId = addSubject({ name: ps.name, fullMark: fmVal, scaled: ps.scaled });
+          idRemap[ps.id] = realId;
+          committedSubjectNames.push(ps.name);
+        }
+      }
+    }
+
+    const finalScores = {};
+    for (const [sid, en] of Object.entries(validation.parsedScores)) {
+      const realId = idRemap[sid] ?? sid;
+      finalScores[realId] = en;
+    }
+
+    // 仅写入已录入成绩科目（或相对全局满分有显式自定义的科目）的 fullMarks 快照，杜绝未考科目误标警告
+    const latestSubjectMap = new Map(useAppStore.getState().subjects.map((s) => [s.id, s]));
+    const finalFullMarks = {};
+    for (const [sid, fmVal] of Object.entries(validation.parsedFullMarks)) {
+      const realId = idRemap[sid] ?? sid;
+      if (finalScores[realId]) {
+        finalFullMarks[realId] = fmVal;
+      } else {
+        const globalFm = latestSubjectMap.get(realId)?.fullMark;
+        if (isNum(globalFm) && fmVal !== globalFm && touchedFullMarksRef.current.has(sid)) {
+          finalFullMarks[realId] = fmVal;
+        }
+      }
+    }
+
     const payload = {
       id: existingExam?.id ?? uid('exam'),
       name: draft.name.trim(),
       date: draft.date,
       type: draft.type,
-      scores: validation.parsedScores,
-      fullMarks: validation.parsedFullMarks,
+      scores: finalScores,
+      fullMarks: finalFullMarks,
       totalRanks: validation.totalRanks,
       note: draft.note.trim(),
       isSample: existingExam?.isSample ?? false,
@@ -398,12 +624,18 @@ export default function EntryPage() {
     };
 
     upsertExam(payload);
-    toast(isEditing ? '已更新考试成绩' : '已保存新考试成绩');
+    const addedHint =
+      committedSubjectNames.length > 0 ? `（已新增科目：${committedSubjectNames.join('、')}）` : '';
+    toast(`${isEditing ? '已更新考试成绩' : '已保存新考试成绩'}${addedHint}`);
+
+    setPendingSubjects([]);
+    touchedFullMarksRef.current = new Set();
+    dateTouchedRef.current = false;
     if (isEditing) {
-      navigate('records', { source: 'click' });
+      navigate('records', { source: 'click', editingExamId: null });
     } else {
       newDraftCacheRef.current = null;
-      setDraft(buildInitialDraft(null, subjects));
+      setDraft(buildInitialDraft(null, useAppStore.getState().subjects));
       setNoteOpen(false);
       setEditingFullIds({});
       setAiFilled({});
@@ -411,7 +643,7 @@ export default function EntryPage() {
       setNameTouched(false);
       const scroller = document.querySelector('[data-pane-scroll="entry"]');
       if (scroller) scroller.scrollTop = 0;
-      navigate('dashboard', { source: 'click' });
+      navigate('dashboard', { source: 'click', editingExamId: null });
     }
   };
 
@@ -420,7 +652,7 @@ export default function EntryPage() {
     deleteExam(existingExam.id);
     setConfirmDeleteOpen(false);
     toast('已删除考试记录');
-    navigate('records', { source: 'click' });
+    navigate('records', { source: 'click', editingExamId: null });
   };
 
   const { comp, errors } = validation;
@@ -437,7 +669,7 @@ export default function EntryPage() {
         actions={
           isEditing && (
             <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" onClick={() => navigate('entry')}>
+              <Button variant="outline" size="sm" onClick={() => navigate('entry', { editingExamId: null })}>
                 <Plus size={14} />
                 新建一场
               </Button>
@@ -451,7 +683,12 @@ export default function EntryPage() {
       />
 
       {/* 第二阶段 AI 一键智能填表 */}
-      <AiFillSlot subjects={subjects} onApplyDraft={handleApplyDraft} lastFilledCount={aiFilledCount} />
+      <AiFillSlot
+        subjects={subjects}
+        editingExamId={editingExamId}
+        onApplyDraft={handleApplyDraft}
+        lastFilledCount={aiFilledCount}
+      />
 
       <form onSubmit={handleSubmit} noValidate aria-label="考试成绩录入表单" className="space-y-4">
         {/* 基本信息 */}
@@ -506,6 +743,7 @@ export default function EntryPage() {
                 aria-describedby={errors.date ? 'exam-date-err' : undefined}
                 onChange={(e) => {
                   clearAiMark('date');
+                  dateTouchedRef.current = true;
                   setDraft((prev) => ({ ...prev, date: e.target.value }));
                 }}
                 className={`field num ${aiInputCls('date', errors.date)}`}
@@ -546,7 +784,7 @@ export default function EntryPage() {
                 id="total-class-rank"
                 name="totalClassRank"
                 type="text"
-                inputMode="decimal"
+                inputMode="numeric"
                 autoComplete="off"
                 placeholder="选填"
                 value={draft.totalRanks.classRank}
@@ -577,7 +815,7 @@ export default function EntryPage() {
                 id="total-grade-rank"
                 name="totalGradeRank"
                 type="text"
-                inputMode="decimal"
+                inputMode="numeric"
                 autoComplete="off"
                 placeholder="选填"
                 value={draft.totalRanks.gradeRank}
@@ -676,9 +914,10 @@ export default function EntryPage() {
           </div>
         </Card>
 
-        {/* 各科成绩录入卡片网格 */}
+        {/* 各科成绩录入卡片网格（含 AI 暂存待确认新科） */}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {subjects.map((s) => {
+          {allSubjects.map((s) => {
+            const isPendingAi = Boolean(s.isPendingAi);
             const cur = draft.scores[s.id] ?? { raw: '', scaled: '', classRank: '', gradeRank: '' };
             const fmStr = draft.fullMarks[s.id] ?? String(s.fullMark);
             const fmNum = Number(fmStr);
@@ -692,73 +931,101 @@ export default function EntryPage() {
             const fmErr = errors[`fm.${s.id}`];
 
             return (
-              <Card key={s.id} className="p-4">
+              <Card
+                key={s.id}
+                data-pending-subject={isPendingAi ? s.name : undefined}
+                className={`p-4 ${isPendingAi ? 'border-accent/45 bg-accent-soft/15' : ''}`}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-[15px] font-semibold">{s.name}</span>
+                    {isPendingAi && <Badge tone="accent">AI 新科 · 保存时加入</Badge>}
                     {s.scaled && <Badge tone="accent">赋分制</Badge>}
                   </div>
-                  <button
-                    type="button"
-                    aria-expanded={showFullEditor}
-                    onClick={() =>
-                      setEditingFullIds((prev) => ({ ...prev, [s.id]: !prev[s.id] }))
-                    }
-                    className={`num rounded-lg border px-2 py-1 text-[11px] font-medium transition ${
-                      isCustomFull
-                        ? 'border-warning/40 bg-warning/10 text-warning'
-                        : 'border-line bg-muted/50 text-fg-2 hover:bg-muted'
-                    }`}
-                  >
-                    {isCustomFull ? `本场满分 ${fmStr}（全局 ${s.fullMark}）` : `满分 ${fmStr || s.fullMark}`}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      aria-expanded={showFullEditor}
+                      onClick={() =>
+                        setEditingFullIds((prev) => ({ ...prev, [s.id]: !prev[s.id] }))
+                      }
+                      className={`num rounded-lg border px-2 py-1 text-[11px] font-medium transition ${
+                        isCustomFull
+                          ? 'border-warning/40 bg-warning/10 text-warning'
+                          : 'border-line bg-muted/50 text-fg-2 hover:bg-muted'
+                      }`}
+                    >
+                      {isCustomFull ? `本场满分 ${fmStr}（全局 ${s.fullMark}）` : `满分 ${fmStr || s.fullMark}`}
+                    </button>
+                    {isPendingAi && (
+                      <button
+                        type="button"
+                        aria-label={`移除暂存新科${s.name}`}
+                        title={`移除暂存新科「${s.name}」`}
+                        onClick={() => handleRemovePendingSubject(s.id)}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-lg text-fg-3 transition hover:bg-danger/12 hover:text-danger"
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
+                  </div>
                 </div>
+                {isPendingAi && (
+                  <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-surface/75 px-2.5 py-1.5 text-[11px] text-fg-2">
+                    <span>保存本场考试时加入「科目与分值」</span>
+                    <div className="flex items-center gap-1.5">
+                      <span>赋分制</span>
+                      <Switch
+                        checked={Boolean(s.scaled)}
+                        onChange={(v) => handleTogglePendingScaled(s.id, v)}
+                        ariaLabel={`暂存新科${s.name}赋分制开关`}
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {/* 单场临时修改某科卷面满分 */}
-                <AnimatePresence initial={false}>
-                  {showFullEditor && (
-                    <motion.div
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: 'auto', opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      transition={tweenTransition(motionScale, 0.18)}
-                      className="overflow-hidden"
-                    >
-                      <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl bg-muted/60 px-3 py-2">
-                        <label htmlFor={`fm-${s.id}`} className="flex items-center gap-1 text-xs text-fg-2">
-                          <span>本场卷面满分</span>
-                          {aiFilled[`fm.${s.id}`] && <Badge tone="accent">AI</Badge>}
-                        </label>
-                        <input
-                          ref={registerRef(`fm.${s.id}`)}
-                          id={`fm-${s.id}`}
-                          name={`fullMark_${s.id}`}
-                          type="text"
-                          inputMode="decimal"
-                          autoComplete="off"
-                          value={fmStr}
-                          aria-invalid={!!fmErr}
-                          onChange={(e) => {
-                            clearAiMark(`fm.${s.id}`);
-                            setFullMarkField(s.id, e.target.value);
-                          }}
-                          className={`field num h-8 w-24 text-xs ${aiInputCls(`fm.${s.id}`, fmErr)}`}
-                        />
-                        {isCustomFull && (
-                          <button
-                            type="button"
-                            onClick={() => setFullMarkField(s.id, String(s.fullMark))}
-                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-accent hover:bg-accent-soft"
-                          >
-                            <RotateCcw size={11} />
-                            恢复全局 {s.fullMark}
-                          </button>
-                        )}
-                        {fmErr && <p className="w-full text-[11px] text-danger">{fmErr}</p>}
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                <div
+                  className="ui-collapse"
+                  data-open={showFullEditor ? 'true' : 'false'}
+                  aria-hidden={!showFullEditor}
+                  inert={!showFullEditor}
+                >
+                  <div className="ui-collapse-inner">
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl bg-muted/60 px-3 py-2">
+                      <label htmlFor={`fm-${s.id}`} className="flex items-center gap-1 text-xs text-fg-2">
+                        <span>本场卷面满分</span>
+                        {aiFilled[`fm.${s.id}`] && <Badge tone="accent">AI</Badge>}
+                      </label>
+                      <input
+                        ref={registerRef(`fm.${s.id}`)}
+                        id={`fm-${s.id}`}
+                        name={`fullMark_${s.id}`}
+                        type="text"
+                        inputMode="decimal"
+                        autoComplete="off"
+                        value={fmStr}
+                        aria-invalid={!!fmErr}
+                        onChange={(e) => {
+                          clearAiMark(`fm.${s.id}`);
+                          setFullMarkField(s.id, e.target.value);
+                        }}
+                        className={`field num h-8 w-24 text-xs ${aiInputCls(`fm.${s.id}`, fmErr)}`}
+                      />
+                      {isCustomFull && (
+                        <button
+                          type="button"
+                          onClick={() => setFullMarkField(s.id, String(s.fullMark))}
+                          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-accent hover:bg-accent-soft"
+                        >
+                          <RotateCcw size={11} />
+                          恢复全局 {s.fullMark}
+                        </button>
+                      )}
+                      {fmErr && <p className="w-full text-[11px] text-danger">{fmErr}</p>}
+                    </div>
+                  </div>
+                </div>
 
                 {/* 分数输入 */}
                 <div className={`mt-3 grid gap-2.5 ${s.scaled ? 'grid-cols-2' : 'grid-cols-1'}`}>
@@ -835,7 +1102,7 @@ export default function EntryPage() {
                       id={`rank-${s.id}-cr`}
                       name={`${s.id}_classRank`}
                       type="text"
-                      inputMode="decimal"
+                      inputMode="numeric"
                       autoComplete="off"
                       placeholder="选填"
                       value={cur.classRank}
@@ -863,7 +1130,7 @@ export default function EntryPage() {
                       id={`rank-${s.id}-gr`}
                       name={`${s.id}_gradeRank`}
                       type="text"
-                      inputMode="decimal"
+                      inputMode="numeric"
                       autoComplete="off"
                       placeholder="选填"
                       value={cur.gradeRank}
@@ -906,40 +1173,37 @@ export default function EntryPage() {
             </span>
             <ChevronDown
               size={16}
-              className={`shrink-0 text-fg-3 transition-transform duration-200 ${noteOpen ? 'rotate-180' : ''}`}
+              className={`ui-collapse-chevron shrink-0 text-fg-3 transition-transform duration-200 ${noteOpen ? 'rotate-180' : ''}`}
             />
           </button>
-          <AnimatePresence initial={false}>
-            {noteOpen && (
-              <motion.div
-                id="exam-note-panel"
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: 'auto', opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                transition={tweenTransition(motionScale, 0.2)}
-                className="overflow-hidden"
-              >
-                <div className="border-t border-line px-4 py-3.5">
-                  <label htmlFor="exam-note" className="sr-only">
-                    考后备注内容
-                  </label>
-                  <textarea
-                    id="exam-note"
-                    name="note"
-                    rows={3}
-                    maxLength={2000}
-                    placeholder="记录本次发挥情况、失分原因或后续复习重点..."
-                    value={draft.note}
-                    onChange={(e) => {
-                      clearAiMark('note');
-                      setDraft((prev) => ({ ...prev, note: e.target.value }));
-                    }}
-                    className={`field min-h-[96px] py-2.5 leading-relaxed ${aiInputCls('note', null)}`}
-                  />
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <div
+            id="exam-note-panel"
+            className="ui-collapse"
+            data-open={noteOpen ? 'true' : 'false'}
+            aria-hidden={!noteOpen}
+            inert={!noteOpen}
+          >
+            <div className="ui-collapse-inner">
+              <div className="border-t border-line px-4 py-3.5">
+                <label htmlFor="exam-note" className="sr-only">
+                  考后备注内容
+                </label>
+                <textarea
+                  id="exam-note"
+                  name="note"
+                  rows={3}
+                  maxLength={2000}
+                  placeholder="记录本次发挥情况、失分原因或后续复习重点..."
+                  value={draft.note}
+                  onChange={(e) => {
+                    clearAiMark('note');
+                    setDraft((prev) => ({ ...prev, note: e.target.value }));
+                  }}
+                  className={`field min-h-[96px] py-2.5 leading-relaxed ${aiInputCls('note', null)}`}
+                />
+              </div>
+            </div>
+          </div>
         </Card>
 
         {/* 提交栏 */}
@@ -954,7 +1218,7 @@ export default function EntryPage() {
               删除
             </Button>
           )}
-          <Button variant="ghost" onClick={() => navigate(isEditing ? 'records' : 'dashboard')}>
+          <Button variant="ghost" onClick={() => navigate(isEditing ? 'records' : 'dashboard', { editingExamId: null })}>
             取消
           </Button>
           <Button variant="primary" type="submit">

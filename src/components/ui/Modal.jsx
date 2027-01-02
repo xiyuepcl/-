@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
@@ -12,10 +12,18 @@ const EASE = [0.22, 1, 0.36, 1];
 /** 弹窗：手机端贴底抽屉，桌面端居中；毛玻璃 + 200ms 淡入位移 */
 export function Modal({ open, onClose, title, children, footer, maxWidth = 'md:max-w-lg' }) {
   const motionScale = useMotionScale();
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return undefined;
-    const onKey = (e) => e.key === 'Escape' && onClose?.();
-    const unregisterBack = pushOverlayCloser(() => onClose?.());
+    const unregisterBack = pushOverlayCloser(() => onCloseRef.current?.());
+    const onKey = (e) => {
+      if (e.key === 'Escape' && unregisterBack.isTop()) {
+        e.preventDefault();
+        onCloseRef.current?.();
+      }
+    };
     window.addEventListener('keydown', onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -24,7 +32,7 @@ export function Modal({ open, onClose, title, children, footer, maxWidth = 'md:m
       window.removeEventListener('keydown', onKey);
       document.body.style.overflow = prev;
     };
-  }, [open, onClose]);
+  }, [open]);
 
   return createPortal(
     <AnimatePresence>

@@ -2,7 +2,7 @@
 export const SCHEMA_VERSION = 1;
 export const STORAGE_KEY = 'scoretrail:data:v1';
 export const APP_ID = 'ScoreTrail';
-export const APP_VERSION = '1.8';
+export const APP_VERSION = '1.9';
 
 export const EXAM_TYPES = [
   { key: 'major', label: '大考' },
@@ -75,7 +75,7 @@ export const PAGE_TRANSITIONS = Object.freeze([
     label: '平行滑动',
     durationMs: 310,
     minMs: 165,
-    desc: '移动端左右、桌面端上下紧贴同平面 1:1 同步推屏，零重叠、零视差、零缩放（默认）',
+    desc: '移动端左右、桌面端上下紧贴同平面 1:1 同步推屏，零重叠、零视差、零缩放',
   },
   {
     key: 'cover',
@@ -138,7 +138,7 @@ export const PAGE_TRANSITIONS = Object.freeze([
     label: '灵动错峰',
     durationMs: 360,
     minMs: 245,
-    desc: '旧页轻快淡出后，新页前 8 个卡片自上而下错开 28ms 依次弹簧弹入',
+    desc: '旧页轻快淡出后，新页前 8 个卡片自上而下错开 28ms 依次弹簧弹入（默认）',
   },
   {
     key: 'flip',
@@ -156,7 +156,29 @@ export const PAGE_TRANSITIONS = Object.freeze([
   },
 ]);
 export const PAGE_TRANSITION_KEYS = PAGE_TRANSITIONS.map((t) => t.key);
-export const DEFAULT_PAGE_TRANSITION = 'slide';
+export const DEFAULT_PAGE_TRANSITION = 'control-spring';
+
+export const SCROLL_RESET_MODES = Object.freeze([
+  { key: 'always', label: '切页回顶', desc: '每次切换到其他页面均从顶部开始。' },
+  { key: 'timed', label: '超时回顶', desc: '离开该页超过设定秒数后，再次切回时自动回到顶部；未超时则保留上次浏览位置。' },
+  { key: 'never', label: '保持位置', desc: '始终记住并停留在各页上次浏览位置。' },
+]);
+export const SCROLL_RESET_MODE_KEYS = SCROLL_RESET_MODES.map((m) => m.key);
+export const DEFAULT_SCROLL_RESET_MODE = 'always';
+
+export const SCROLL_RESET_TIMEOUTS = Object.freeze([5, 10, 15, 20]);
+export const DEFAULT_SCROLL_RESET_TIMEOUT = 10;
+
+export const CARD_COLLAPSE_MODES = Object.freeze([
+  { key: 'always', label: '切页收纳', desc: '每次切离并再次进入页面时，自动收纳已展开的卡片。' },
+  { key: 'timed', label: '超时收纳', desc: '离开该页超过设定秒数后，再次切回时自动收纳；未超时则保持展开状态。' },
+  { key: 'never', label: '保持展开', desc: '始终记忆并保留各页卡片的展开状态，不自动收纳。' },
+]);
+export const CARD_COLLAPSE_MODE_KEYS = CARD_COLLAPSE_MODES.map((m) => m.key);
+export const DEFAULT_CARD_COLLAPSE_MODE = 'always';
+
+export const CARD_COLLAPSE_TIMEOUTS = Object.freeze([5, 10, 15, 20]);
+export const DEFAULT_CARD_COLLAPSE_TIMEOUT = 10;
 
 export const LEGACY_PAGE_TRANSITION_MAP = Object.freeze({
   micro: 'fade-through',
@@ -189,6 +211,10 @@ export const cloneDefaultSettings = () => ({
   animationSpeed: 'balanced', // 'elegant' | 'balanced' | 'enhanced'
   pageTransition: DEFAULT_PAGE_TRANSITION,
   pageTransitionV2: true,
+  scrollResetMode: DEFAULT_SCROLL_RESET_MODE, // 'always' | 'timed' | 'never'
+  scrollResetTimeoutSec: DEFAULT_SCROLL_RESET_TIMEOUT, // 5 | 10 | 15 | 20
+  cardCollapseMode: DEFAULT_CARD_COLLAPSE_MODE, // 'always' | 'timed' | 'never'
+  cardCollapseTimeoutSec: DEFAULT_CARD_COLLAPSE_TIMEOUT, // 5 | 10 | 15 | 20
   dockMaterial: 'liquid', // 'liquid' | 'blur' | 'translucent'
   mobileFilterDefault: 'collapsed', // 'collapsed' | 'expanded'
   aiTextAfterParse: 'clear', // 'clear' | 'keep'

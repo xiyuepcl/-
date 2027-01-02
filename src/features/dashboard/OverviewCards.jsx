@@ -20,12 +20,33 @@ function computeOverview(exams, subjects) {
   const prevRank = before.find((e) => isNum(e.totalRanks?.gradeRank));
   const rank = latest.totalRanks?.gradeRank;
 
+  const scaledDelta =
+    comp.scaledTotal != null && prevScaled
+      ? comp.scaledTotal - computeExam(prevScaled, subjects).scaledTotal
+      : null;
+  const rawDelta =
+    comp.rawTotal != null && prevRaw
+      ? comp.rawTotal - computeExam(prevRaw, subjects).rawTotal
+      : null;
+  const scaledPending = comp.hasScaledSubject && comp.scaledTotal == null;
+  const compareName = scaledPending
+    ? rawDelta != null
+      ? prevRaw?.name ?? null
+      : null
+    : comp.hasScaledSubject
+      ? scaledDelta != null
+        ? prevScaled?.name ?? null
+        : null
+      : rawDelta != null
+        ? prevRaw?.name ?? null
+        : null;
+
   return {
     latest,
     comp,
-    scaledDelta: comp.scaledTotal != null && prevScaled ? comp.scaledTotal - computeExam(prevScaled, subjects).scaledTotal : null,
-    rawDelta: comp.rawTotal != null && prevRaw ? comp.rawTotal - computeExam(prevRaw, subjects).rawTotal : null,
-    compareName: prevScaled?.name ?? prevRaw?.name ?? null,
+    scaledDelta,
+    rawDelta,
+    compareName,
     rank: isNum(rank) ? rank : null,
     rankDelta: isNum(rank) && prevRank ? prevRank.totalRanks.gradeRank - rank : null, // 正数 = 进步
     lastKnownRank: isNum(rank) ? null : prevRank ? { rank: prevRank.totalRanks.gradeRank, name: prevRank.name } : null,

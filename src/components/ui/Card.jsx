@@ -8,7 +8,7 @@ export function Card({ className = '', children, ...rest }) {
 
 export function PageHeader({ title, subtitle, actions }) {
   return (
-    <div className="hidden items-end justify-between gap-3 md:flex">
+    <div data-pt-header="true" className="hidden items-end justify-between gap-3 md:flex">
       <div className="min-w-0">
         <h1 className="text-xl font-semibold tracking-tight md:text-2xl">{title}</h1>
         {subtitle && <p className="mt-0.5 text-[13px] text-fg-3">{subtitle}</p>}

@@ -50,19 +50,26 @@ const EChart = forwardRef(function EChart(
     ro.observe(el);
     const onOrientation = () => !chart.isDisposed() && chart.resize();
     window.addEventListener('orientationchange', onOrientation);
+    let syncRaf = 0;
     const syncChartSize = () => {
       if (chart.isDisposed()) return;
       const w = el.clientWidth;
       const h = el.clientHeight;
-      if (w && h && (chart.getWidth() !== w || chart.getHeight() !== h)) {
+      if (w && h && (w !== lastW || h !== lastH || chart.getWidth() !== w || chart.getHeight() !== h)) {
         lastW = w;
         lastH = h;
         chart.resize();
       }
     };
-    const onPaneVisible = () => requestAnimationFrame(syncChartSize);
-    window.addEventListener('scoretrail:page-transition-end', syncChartSize);
-    window.addEventListener('scoretrail:pane-visible', onPaneVisible);
+    const scheduleSyncChartSize = () => {
+      if (syncRaf) cancelAnimationFrame(syncRaf);
+      syncRaf = requestAnimationFrame(() => {
+        syncRaf = 0;
+        syncChartSize();
+      });
+    };
+    window.addEventListener('scoretrail:page-transition-end', scheduleSyncChartSize);
+    window.addEventListener('scoretrail:pane-visible', scheduleSyncChartSize);
 
     let lastFire = { ts: 0, idx: -1 };
     const emitClick = (idx) => {
@@ -105,10 +112,11 @@ const EChart = forwardRef(function EChart(
 
     return () => {
       cancelAnimationFrame(raf);
+      if (syncRaf) cancelAnimationFrame(syncRaf);
       ro.disconnect();
       window.removeEventListener('orientationchange', onOrientation);
-      window.removeEventListener('scoretrail:page-transition-end', syncChartSize);
-      window.removeEventListener('scoretrail:pane-visible', onPaneVisible);
+      window.removeEventListener('scoretrail:page-transition-end', scheduleSyncChartSize);
+      window.removeEventListener('scoretrail:pane-visible', scheduleSyncChartSize);
       emitGridClickAtRef.current = () => {};
       chart.dispose();
       chartRef.current = null;
@@ -169,10 +177,16 @@ const EChart = forwardRef(function EChart(
 
   useImperativeHandle(ref, () => ({ getInstance: () => chartRef.current }), []);
 
+  const hasSlider = useMemo(
+    () => Array.isArray(option?.dataZoom) && option.dataZoom.some((z) => z?.type === 'slider'),
+    [option],
+  );
+
   return (
     <div
       ref={elRef}
       data-chart-instance={instanceId}
+      data-has-slider={hasSlider ? 'true' : undefined}
       className={`select-none ${className}`}
       style={{
         touchAction: 'pan-y',

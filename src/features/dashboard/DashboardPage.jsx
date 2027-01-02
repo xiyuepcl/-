@@ -17,7 +17,7 @@ import { useAppStore } from '../../store/useAppStore';
 import { useUiStore } from '../../store/uiStore';
 import { EXAM_TYPE_LABEL } from '../../store/defaults';
 import { useMotionScale, useTheme } from '../../theme/ThemeProvider';
-import { springTransition, tweenTransition } from '../../theme/motion';
+import { tweenTransition } from '../../theme/motion';
 import { useIsDesktop } from '../../hooks/useMediaQuery';
 import { buildBreakdown, buildRadarCompare, buildTrend, snapshotExamList } from '../../lib/series';
 import { isNum } from '../../lib/scoring';
@@ -117,6 +117,18 @@ export default function DashboardPage() {
   useEffect(() => {
     setMobileFiltersOpen(mobileFilterDefault === 'expanded');
   }, [mobileFilterDefault]);
+
+  // 响应「卡片自动收纳」：手机端筛选栏回归用户设定的「首页筛选栏默认状态」
+  const mobileFilterDefaultRef = useRef(mobileFilterDefault);
+  mobileFilterDefaultRef.current = mobileFilterDefault;
+  useEffect(() => {
+    const onCollapse = (e) => {
+      if (e?.detail?.page !== 'dashboard') return;
+      setMobileFiltersOpen(mobileFilterDefaultRef.current === 'expanded');
+    };
+    window.addEventListener('scoretrail:card-collapse', onCollapse);
+    return () => window.removeEventListener('scoretrail:card-collapse', onCollapse);
+  }, []);
 
   const objectMissing = dash.object !== 'total' && !subjects.some((s) => s.id === dash.object);
   const effectiveObject = objectMissing ? 'total' : dash.object;
@@ -351,37 +363,19 @@ export default function DashboardPage() {
     <search aria-label="图表筛选条件" className="space-y-2.5 border-t border-line pt-3">
       {isTrend && (
         <div className="no-scrollbar overflow-x-auto">
-          <div
-            className="inline-flex items-center gap-0.5 rounded-xl bg-muted p-0.5"
-            role="tablist"
-            aria-label="切换分析对象"
-          >
-            {[{ id: 'total', name: '总分' }, ...subjects].map((item) => {
-              const active = effectiveObject === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => handleSelectObject(item.id)}
-                  className={`relative shrink-0 whitespace-nowrap rounded-[10px] px-2.5 py-1 text-xs font-medium transition-colors ${
-                    active ? 'text-accent' : 'text-fg-2 hover:text-fg'
-                  }`}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="trend-object-pill"
-                      data-pill="trend-object"
-                      className="absolute inset-0 rounded-[10px] border border-accent/40 bg-surface shadow-sm"
-                      transition={springTransition(motionScale, 0.28, 0.12)}
-                    />
-                  )}
-                  <span className="relative z-10">{item.name}</span>
-                </button>
-              );
-            })}
-          </div>
+          <Segmented
+            value={effectiveObject}
+            onChange={handleSelectObject}
+            options={[{ id: 'total', name: '总分' }, ...subjects].map((item) => ({
+              value: item.id,
+              label: item.name,
+            }))}
+            size="sm"
+            accent
+            ariaLabel="切换分析对象"
+            pillAttr="trend-object"
+            className="[&>button]:shrink-0 [&>button]:px-2.5"
+          />
         </div>
       )}
 
@@ -524,23 +518,21 @@ export default function DashboardPage() {
                 {mobileFiltersOpen ? '收起' : '筛选'}
                 <ChevronDown
                   size={13}
-                  className={`transition-transform duration-200 ${mobileFiltersOpen ? 'rotate-180' : ''}`}
+                  className={`ui-collapse-chevron transition-transform duration-200 ${mobileFiltersOpen ? 'rotate-180' : ''}`}
                 />
               </span>
             </button>
-            <AnimatePresence initial={false}>
-              {mobileFiltersOpen && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: 'auto', opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={tweenTransition(motionScale, 0.2)}
-                  className="overflow-hidden"
-                >
-                  <div className="pt-2.5">{filterControls}</div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+            <div
+              data-dashboard-filter="true"
+              className="ui-collapse"
+              data-open={mobileFiltersOpen ? 'true' : 'false'}
+              aria-hidden={!mobileFiltersOpen}
+              inert={!mobileFiltersOpen}
+            >
+              <div className="ui-collapse-inner">
+                <div className="pt-2.5">{filterControls}</div>
+              </div>
+            </div>
           </div>
         )}
 
