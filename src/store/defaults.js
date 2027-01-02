@@ -2,7 +2,7 @@
 export const SCHEMA_VERSION = 1;
 export const STORAGE_KEY = 'scoretrail:data:v1';
 export const APP_ID = 'ScoreTrail';
-export const APP_VERSION = '1.7';
+export const APP_VERSION = '1.8';
 
 export const EXAM_TYPES = [
   { key: 'major', label: '大考' },

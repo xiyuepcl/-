@@ -1,7 +1,7 @@
 {
   "name": "score-trail",
   "private": true,
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "分迹 · 个人考试成绩分析",
   "type": "module",
   "scripts": {

@@ -242,6 +242,7 @@ export function PageTransitionViewport({ page, pages, transitionType, motionScal
     activePage: state.active,
     ensureMounted,
     isDesktop,
+    motionScale,
     interruptClickTransition,
   });
 

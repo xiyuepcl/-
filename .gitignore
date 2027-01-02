@@ -16,3 +16,10 @@ android/app/src/main/assets/public/
 # 本地拉回的云端编译 APK 产物
 release-apk/
 *.apk
+
+# Android 正式签名密钥备份（严禁提交到仓库）
+.keystore-backup/
+*.keystore
+*.jks
+*.p12
+*.pfx

@@ -15,10 +15,12 @@ const REVERSAL_CANCEL_SPEED = 0.30; // px/ms
 const FLICK_MIN_SPEED = 0.30; // px/ms
 const FLICK_MIN_DISTANCE = 24; // px
 const SAMPLE_WINDOW_MS = 100;
-const SETTLE_MIN_MS = 130;
-const SETTLE_MAX_MS = 210;
+const SPRING_BASE_OMEGA = 21.0; // rad/s，临界阻尼 ζ=1.0，与 LiquidDock (√480≈21.9 rad/s) 同拍
+const SPRING_MAX_VELOCITY = 3200; // px/s 封顶，避免极快甩屏失控
+const SPRING_POS_EPS = 0.35; // px
+const SPRING_VEL_EPS = 6; // px/s
+const SPRING_MAX_SEC = 0.9; // 后台切回兜底上限
 const INTERRUPTABLE_TAIL_PX = 4;
-const SETTLE_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
 const DESKTOP_MQ = '(min-width: 768px)';
 
 // 移除 canvas 拦截：短滑时放行外层 4 页横滑切页；进入图表长按查数态时由 isChartInspecting() 实时锁定
@@ -60,33 +62,6 @@ function findTouchById(touchList, id) {
   return null;
 }
 
-function readLiveTranslateX(el) {
-  if (!el) return 0;
-  const transform = window.getComputedStyle(el).transform;
-  if (!transform || transform === 'none') return 0;
-  if (typeof DOMMatrixReadOnly === 'function') {
-    try {
-      const m = new DOMMatrixReadOnly(transform);
-      return Number.isFinite(m.m41) ? m.m41 : 0;
-    } catch {
-      /* fallback regex below */
-    }
-  }
-  const m3d = transform.match(/matrix3d\(([^)]+)\)/);
-  if (m3d) {
-    const parts = m3d[1].split(',');
-    const tx = parseFloat(parts[12]);
-    return Number.isFinite(tx) ? tx : 0;
-  }
-  const m2d = transform.match(/matrix\(([^)]+)\)/);
-  if (m2d) {
-    const parts = m2d[1].split(',');
-    const tx = parseFloat(parts[4]);
-    return Number.isFinite(tx) ? tx : 0;
-  }
-  return 0;
-}
-
 function clearPaneInlineStyles(el) {
   if (!el) return;
   el.style.transform = '';
@@ -119,8 +94,9 @@ function computeInstantVelocity(samples, now) {
 /**
  * 移动端 4 页独立跟手横滑引擎（完全独立于 12 套点击切页预设）：
  * - 原生 Touch Events + requestAnimationFrame + translate3d，零第三方依赖
- * - 始终走 1:1 同平面水平跟手轨道，松手即刻提交 navigate（顶栏零滞后），source: 'swipe' 跳过二次动画
- * - 支持收尾缓动期与点击切页过渡期随时打断、读取实时偏移无缝接管
+ * - 始终走 1:1 同平面水平跟手轨道，松手由真实初速度驱动解析临界阻尼弹簧收尾（零过冲、零重排、与 Dock 同拍）
+ * - 松手即刻提交 navigate（顶栏零滞后），source: 'swipe' 跳过二次动画
+ * - 支持收尾弹簧期与点击切页过渡期随时打断、零重排读取内存实时偏移无缝接管
  * - 消除首帧强制同步重排（先发布 Dock 状态再写 DOM，且不撤销 contain）
  * - touchstart 预热相邻已挂载页合成层；仅在落位 finalize 后按需派发 dispatchPaneVisible
  */
@@ -130,6 +106,7 @@ export function useMobileSwipeNav({
   activePage,
   ensureMounted,
   isDesktop,
+  motionScale = 1,
   interruptClickTransition,
 }) {
   const activePageRef = useRef(activePage);
@@ -138,6 +115,8 @@ export function useMobileSwipeNav({
   ensureMountedRef.current = ensureMounted;
   const isDesktopRef = useRef(isDesktop);
   isDesktopRef.current = isDesktop;
+  const motionScaleRef = useRef(motionScale);
+  motionScaleRef.current = motionScale;
   const interruptClickTransitionRef = useRef(interruptClickTransition);
   interruptClickTransitionRef.current = interruptClickTransition;
 
@@ -165,8 +144,8 @@ export function useMobileSwipeNav({
       edgeDampedRatio: 0,
       samples: [],
       rafId: 0,
-      settleTimer: 0,
-      cleanupTransitionEnd: null,
+      settleRafId: 0,
+      settleVx: 0,
       settledOnce: false,
       hasPaintedDragFrame: false,
       interruptedSettle: false,
@@ -185,15 +164,12 @@ export function useMobileSwipeNav({
       }
     };
 
-    const clearSettleListeners = () => {
-      if (gesture.settleTimer) {
-        window.clearTimeout(gesture.settleTimer);
-        gesture.settleTimer = 0;
+    const stopSettleRaf = () => {
+      if (gesture.settleRafId) {
+        cancelAnimationFrame(gesture.settleRafId);
+        gesture.settleRafId = 0;
       }
-      if (gesture.cleanupTransitionEnd) {
-        gesture.cleanupTransitionEnd();
-        gesture.cleanupTransitionEnd = null;
-      }
+      gesture.settleVx = 0;
     };
 
     const warmAdjacentPanes = (fromIndex) => {
@@ -251,7 +227,7 @@ export function useMobileSwipeNav({
 
     const hardReset = (releaseLock = true) => {
       stopRaf();
-      clearSettleListeners();
+      stopSettleRaf();
       const fromEl = gesture.fromKey ? paneRefs.current[gesture.fromKey] : null;
       const neighborEl = gesture.neighborKey ? paneRefs.current[gesture.neighborKey] : null;
       const sFromEl = gesture.settleFromKey ? paneRefs.current[gesture.settleFromKey] : null;
@@ -354,7 +330,7 @@ export function useMobileSwipeNav({
       const canSettleFromPending = gesture.mode === 'pending' && gesture.interruptedSettle;
       if (gesture.mode !== 'horizontal' && !canSettleFromPending) return;
       stopRaf();
-      clearSettleListeners();
+      stopSettleRaf();
 
       const localFromKey = gesture.fromKey;
       const localNeighborKey = gesture.neighborKey;
@@ -367,16 +343,24 @@ export function useMobileSwipeNav({
       const fromTargetX = canCommit ? -localNeighborSide * w : 0;
       const neighborTargetX = canCommit ? 0 : localNeighborSide * w;
 
-      const remainDist = Math.abs(fromTargetX - gesture.renderDx);
-      const remainRatio = clamp(w > 0 ? remainDist / w : 1, 0, 1);
-      const speedFactor = clamp((Math.abs(releaseSpeed) - 0.3) / 1.5, 0, 1);
-      const durationMs = Math.round(clamp(145 + remainRatio * 65 - speedFactor * 45, SETTLE_MIN_MS, SETTLE_MAX_MS));
+      const x0 = gesture.renderDx;
+      const e0 = x0 - fromTargetX;
+      const v0 = clamp(releaseSpeed * 1000, -SPRING_MAX_VELOCITY, SPRING_MAX_VELOCITY);
+      const speedTowardTarget = e0 !== 0 ? Math.max(0, -Math.sign(e0) * v0) : 0;
+      // 临界阻尼解析频率：继承松手真实初速度 v0，保证与 Dock 同拍且 0% 过冲
+      const omega = Math.max(
+        SPRING_BASE_OMEGA,
+        (speedTowardTarget / Math.max(Math.abs(e0), 16)) * 1.05,
+      );
+      const B = v0 + omega * e0;
+      const speedScale = 1 / clamp(motionScaleRef.current || 1, 0.5, 1.5);
+      const estDurationMs = Math.round(clamp((4.8 / omega / speedScale) * 1000, 160, 340));
 
       const targetKey = canCommit ? localNeighborKey : localFromKey;
 
       // 极快单次甩屏可能在首帧 rAF 执行前就 touchend：先补发一次 drag，确保 Dock 同步进入跟手/收尾
       if (!gesture.hasPaintedDragFrame && localFromKey) {
-        const progress = localNeighborKey && localNeighborSide !== 0 ? clamp(-gesture.renderDx / w, -1, 1) : 0;
+        const progress = localNeighborKey && localNeighborSide !== 0 ? clamp(-x0 / w, -1, 1) : 0;
         publishSwipeDockState({
           phase: 'drag',
           fromIndex: gesture.fromIndex,
@@ -396,19 +380,20 @@ export function useMobileSwipeNav({
       gesture.settleNeighborSide = localNeighborSide;
       gesture.settleCommitted = canCommit;
       gesture.settleTargetKey = targetKey;
+      gesture.settleVx = v0;
 
       // 立即通知 Dock 恢复原有二阶阻尼弹簧弹性落位（并在 commit 前同步 prevPageRef 防二次脉冲）
       publishSwipeDockState({
         phase: 'settle',
         targetKey,
         committed: canCommit,
-        durationMs,
+        durationMs: estDurationMs,
       });
 
       const finalize = () => {
         if (gesture.settledOnce) return;
         gesture.settledOnce = true;
-        clearSettleListeners();
+        stopSettleRaf();
 
         clearPaneInlineStyles(localFromEl);
         clearPaneInlineStyles(localNeighborEl);
@@ -439,7 +424,8 @@ export function useMobileSwipeNav({
         });
       };
 
-      if (!localFromEl || remainDist < 0.5) {
+      const reduced = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+      if (reduced || !localFromEl || Math.abs(e0) < 0.5) {
         if (canCommit && localNeighborKey) {
           useUiStore.getState().navigate(localNeighborKey, { source: 'swipe' });
         }
@@ -447,47 +433,64 @@ export function useMobileSwipeNav({
         return;
       }
 
-      // 若之前 rAF 还没冲刷最后一次拖拽位移，先同步落笔当前帧再开启 transition
+      // 全程 rAF 解析弹簧驱动，彻底消除松手强制重排与 CSS 曲线急刹
       localFromEl.style.transition = 'none';
+      localFromEl.style.willChange = 'transform';
       localFromEl.style.visibility = 'visible';
       localFromEl.style.pointerEvents = 'none';
-      localFromEl.style.transform = `translate3d(${gesture.renderDx.toFixed(2)}px, 0, 0)`;
+      localFromEl.style.zIndex = canCommit ? '18' : '20';
+      localFromEl.style.transform = `translate3d(${x0.toFixed(2)}px, 0, 0)`;
+
       if (localNeighborEl && localNeighborSide !== 0) {
         localNeighborEl.style.transition = 'none';
+        localNeighborEl.style.willChange = 'transform';
         localNeighborEl.style.visibility = 'visible';
         localNeighborEl.style.pointerEvents = 'none';
         localNeighborEl.style.zIndex = canCommit ? '20' : '18';
-        localFromEl.style.zIndex = canCommit ? '18' : '20';
-        localNeighborEl.style.transform = `translate3d(${(gesture.renderDx + localNeighborSide * w).toFixed(2)}px, 0, 0)`;
-      }
-      // 强制一次 reflow 确保浏览器识别起始矩阵，再平滑进入收尾曲线
-      void localFromEl.getBoundingClientRect();
-
-      const onTransitionEnd = (e) => {
-        if (e.target !== localFromEl || e.propertyName !== 'transform') return;
-        finalize();
-      };
-      localFromEl.addEventListener('transitionend', onTransitionEnd);
-      gesture.cleanupTransitionEnd = () => localFromEl.removeEventListener('transitionend', onTransitionEnd);
-
-      // 兜底定时器：duration + 60ms，确保位移极小或系统丢帧时绝不卡死
-      gesture.settleTimer = window.setTimeout(finalize, durationMs + 60);
-
-      const transitionVal = `transform ${durationMs}ms ${SETTLE_EASING}`;
-      localFromEl.style.willChange = 'transform';
-      localFromEl.style.transition = transitionVal;
-      localFromEl.style.transform = `translate3d(${fromTargetX.toFixed(2)}px, 0, 0)`;
-
-      if (localNeighborEl && localNeighborSide !== 0) {
-        localNeighborEl.style.willChange = 'transform';
-        localNeighborEl.style.transition = transitionVal;
-        localNeighborEl.style.transform = `translate3d(${neighborTargetX.toFixed(2)}px, 0, 0)`;
+        localNeighborEl.style.transform = `translate3d(${(x0 + localNeighborSide * w).toFixed(2)}px, 0, 0)`;
       }
 
       // 松手即刻提交目标页（source: 'swipe' 跳过二次动画），手机顶栏标题 0ms 延迟与页面同步切换
       if (canCommit && localNeighborKey) {
         useUiStore.getState().navigate(localNeighborKey, { source: 'swipe' });
       }
+
+      const startTs = performance.now();
+      const sign0 = Math.sign(e0);
+      const stepSettle = (now) => {
+        gesture.settleRafId = 0;
+        if (gesture.mode !== 'settling' || gesture.settledOnce) return;
+
+        const rawSec = Math.max(0, (now - startTs) / 1000);
+        const t = rawSec * speedScale;
+        const exp = Math.exp(-omega * t);
+        const e = (e0 + B * t) * exp;
+        const v = (B - omega * (e0 + B * t)) * exp;
+
+        // 零过冲兜底：若微小初距高速冲过零点则立即贴合终点收尾
+        const crossed = sign0 !== 0 && Math.sign(e) === -sign0;
+        if (crossed || (Math.abs(e) < SPRING_POS_EPS && Math.abs(v) < SPRING_VEL_EPS) || rawSec >= SPRING_MAX_SEC) {
+          gesture.renderDx = fromTargetX;
+          gesture.settleVx = 0;
+          localFromEl.style.transform = `translate3d(${fromTargetX.toFixed(2)}px, 0, 0)`;
+          if (localNeighborEl && localNeighborSide !== 0) {
+            localNeighborEl.style.transform = `translate3d(${neighborTargetX.toFixed(2)}px, 0, 0)`;
+          }
+          finalize();
+          return;
+        }
+
+        const curX = fromTargetX + e;
+        gesture.renderDx = curX;
+        gesture.settleVx = v;
+        localFromEl.style.transform = `translate3d(${curX.toFixed(2)}px, 0, 0)`;
+        if (localNeighborEl && localNeighborSide !== 0) {
+          localNeighborEl.style.transform = `translate3d(${(curX + localNeighborSide * w).toFixed(2)}px, 0, 0)`;
+        }
+        gesture.settleRafId = requestAnimationFrame(stepSettle);
+      };
+
+      gesture.settleRafId = requestAnimationFrame(stepSettle);
     };
 
     const onTouchStart = (e) => {
@@ -522,7 +525,7 @@ export function useMobileSwipeNav({
         return;
       }
 
-      // 收尾缓动期随时打断并接管当前实时位置
+      // 收尾弹簧期随时打断并接管内存中的实时精确偏移（零 getComputedStyle 重排）
       if (gesture.mode === 'settling') {
         const anchorKey =
           gesture.settleTargetKey ||
@@ -533,10 +536,12 @@ export function useMobileSwipeNav({
           : gesture.settleNeighborSide;
         const anchorEl = anchorKey ? paneRefs.current[anchorKey] : null;
         const otherEl = otherKey ? paneRefs.current[otherKey] : null;
-        const w = stageEl.getBoundingClientRect().width || vw;
-        const liveAnchorX = readLiveTranslateX(anchorEl);
+        const w = gesture.stageWidth || stageEl.getBoundingClientRect().width || vw;
+        const liveAnchorX = gesture.settleCommitted
+          ? gesture.renderDx + gesture.settleNeighborSide * w
+          : gesture.renderDx;
 
-        clearSettleListeners();
+        stopSettleRaf();
         stopRaf();
 
         if (!anchorKey || Math.abs(liveAnchorX) < INTERRUPTABLE_TAIL_PX) {
